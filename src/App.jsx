@@ -2,6 +2,7 @@ import { Component } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { Guard, HomeRedirect, Layout } from './Layout';
 import { StoreProvider } from './store';
+import { reportError } from './monitoring';
 import { Button, Empty } from './components';
 import { Auth, Goals, Notifications, PlacementIntro, Profile } from './pages/Account';
 import {
@@ -30,6 +31,9 @@ class ErrorBoundary extends Component {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
+  }
+  componentDidCatch(error, info) {
+    reportError(error, info?.componentStack);
   }
   render() {
     return this.state.failed ? (
