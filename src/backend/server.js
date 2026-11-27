@@ -1,14 +1,39 @@
 // Server Entry Point
 // Node.js handles backend APIs and business logic
 
+import { initSentry, captureError, flushSentry } from './observability/sentry.js';
+import { logger } from './observability/logger.js';
 import app from './app.js';
+import prisma from './db/prisma.js';
+
+initSentry();
 
 const PORT = process.env.PORT || 5000;
 
-app.listen(PORT, () => {
-  console.log(`===============================================`);
-  console.log(`🚀 Luma Backend API Server running on port ${PORT}`);
-  console.log(`👉 Health check: http://localhost:${PORT}/api/health`);
-  console.log(`👉 Courses API:  http://localhost:${PORT}/api/courses`);
-  console.log(`===============================================`);
+const server = app.listen(PORT, () => {
+  logger.info(
+    { port: Number(PORT), health: '/api/health', ready: '/api/ready', metrics: '/api/metrics' },
+    'Luma Backend API Server started',
+  );
+});
+
+async function shutdown(signal, exitCode = 0) {
+  logger.info({ signal }, 'shutting down');
+  server.close();
+  await Promise.allSettled([prisma.$disconnect(), flushSentry()]);
+  process.exit(exitCode);
+}
+
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
+
+process.on('unhandledRejection', (reason) => {
+  logger.error({ err: reason }, 'unhandled promise rejection');
+  captureError(reason instanceof Error ? reason : new Error(String(reason)));
+});
+
+process.on('uncaughtException', (err) => {
+  logger.fatal({ err }, 'uncaught exception');
+  captureError(err);
+  shutdown('uncaughtException', 1);
 });
