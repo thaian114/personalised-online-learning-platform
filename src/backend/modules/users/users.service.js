@@ -3,6 +3,7 @@
 
 import crypto from 'node:crypto';
 import prisma from '../../db/prisma.js';
+import { signToken } from '../../lib/token.js';
 import {
   VALID_GOALS,
   validateRegisterPayload,
@@ -12,8 +13,6 @@ import {
   validateAdminUserPayload,
 } from './users.validation.js';
 
-const TOKEN_SECRET = process.env.JWT_SECRET || 'luma-english-secret-key-2026';
-const DEFAULT_DEMO_PASSWORD = 'Demo@123';
 
 const DEMO_ROLE_USER_IDS = {
   student: 'minh-anh',
@@ -40,49 +39,18 @@ export function hashPassword(password) {
 }
 
 export function verifyPassword(inputPassword, storedPassword) {
-  const plainInput = String(inputPassword || '');
-
-  // Fallback cho các tài khoản mẫu trong seed nếu chưa có trường password
-  if (!storedPassword) {
-    return plainInput === DEFAULT_DEMO_PASSWORD;
-  }
-
-  // Nếu mật khẩu trong DB đang lưu dạng plain text (ví dụ: Demo@123)
-  if (!storedPassword.includes(':')) {
-    return plainInput === storedPassword;
-  }
-
-  // Nếu mật khẩu lưu dạng salt:hash
+  // Only salted scrypt hashes are accepted. Accounts without a hash cannot log in.
+  if (!storedPassword || !storedPassword.includes(':')) return false;
   const [salt, originalHash] = storedPassword.split(':');
-  const inputHash = crypto.scryptSync(plainInput, salt, 64).toString('hex');
-  return crypto.timingSafeEqual(
-    Buffer.from(originalHash, 'hex'),
-    Buffer.from(inputHash, 'hex'),
-  );
+  const inputHash = crypto.scryptSync(String(inputPassword || ''), salt, 64).toString('hex');
+  const expected = Buffer.from(originalHash, 'hex');
+  const actual = Buffer.from(inputHash, 'hex');
+  return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
 }
 
-/**
- * Tạo Bearer Token định dạng header.payload.signature
- */
+/** Signed, expiring Bearer token (see src/backend/lib/token.js). */
 export function generateAuthToken(user) {
-  const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
-  const payload = Buffer.from(
-    JSON.stringify({
-      id: user.id,
-      userId: user.id,
-      role: user.role || 'student',
-      name: user.name,
-      email: user.email,
-      iat: Math.floor(Date.now() / 1000),
-    }),
-  ).toString('base64');
-
-  const signature = crypto
-    .createHmac('sha256', TOKEN_SECRET)
-    .update(`${header}.${payload}`)
-    .digest('base64url');
-
-  return `${header}.${payload}.${signature}`;
+  return signToken(user);
 }
 
 /**

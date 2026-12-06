@@ -1,0 +1,184 @@
+{
+  "generatedAt": "2026-12-06T03:36:27.467Z",
+  "setup": {
+    "learnersPerSeed": 1000,
+    "seeds": [
+      2026,
+      7,
+      42,
+      99,
+      123
+    ],
+    "k": 3,
+    "catalogSize": 11,
+    "weights": {
+      "goal": 0.35,
+      "level": 0.25,
+      "readiness": 0.15,
+      "need": 0.15,
+      "continuity": 0.05,
+      "popularity": 0.05
+    }
+  },
+  "results": [
+    {
+      "key": "proposed",
+      "name": "Proposed: multi-factor personalised scoring",
+      "precisionAtK": 68.2,
+      "precisionAtKSd": 0.7,
+      "ndcgAtK": 67.6,
+      "ndcgAtKSd": 0.6,
+      "hitRateAt1": 40.5,
+      "hitRateAt1Sd": 2,
+      "feasibilityRate": 95.8,
+      "feasibilityRateSd": 0.3,
+      "catalogCoverage": 100,
+      "catalogCoverageSd": 0
+    },
+    {
+      "key": "mostPopular",
+      "name": "Baseline 1: Most Popular",
+      "precisionAtK": 41.5,
+      "precisionAtKSd": 0.9,
+      "ndcgAtK": 35.3,
+      "ndcgAtKSd": 0.6,
+      "hitRateAt1": 16.5,
+      "hitRateAt1Sd": 1,
+      "feasibilityRate": 95.3,
+      "feasibilityRateSd": 0.4,
+      "catalogCoverage": 45.5,
+      "catalogCoverageSd": 0
+    },
+    {
+      "key": "ruleBased",
+      "name": "Baseline 2: Level + goal rule",
+      "precisionAtK": 56.1,
+      "precisionAtKSd": 0.4,
+      "ndcgAtK": 54.4,
+      "ndcgAtKSd": 0.5,
+      "hitRateAt1": 27.2,
+      "hitRateAt1Sd": 1.6,
+      "feasibilityRate": 93,
+      "feasibilityRateSd": 0.3,
+      "catalogCoverage": 100,
+      "catalogCoverageSd": 0
+    },
+    {
+      "key": "ablationNoGoal",
+      "name": "Ablation: proposed without goal factor",
+      "precisionAtK": 56.9,
+      "precisionAtKSd": 0.7,
+      "ndcgAtK": 55,
+      "ndcgAtKSd": 0.7,
+      "hitRateAt1": 27.3,
+      "hitRateAt1Sd": 1.4,
+      "feasibilityRate": 97.3,
+      "feasibilityRateSd": 0.1,
+      "catalogCoverage": 100,
+      "catalogCoverageSd": 0
+    },
+    {
+      "key": "ablationNoNeed",
+      "name": "Ablation: proposed without skill-need factor",
+      "precisionAtK": 68.1,
+      "precisionAtKSd": 0.5,
+      "ndcgAtK": 66.9,
+      "ndcgAtKSd": 0.4,
+      "hitRateAt1": 38.4,
+      "hitRateAt1Sd": 0.9,
+      "feasibilityRate": 96.4,
+      "feasibilityRateSd": 0.2,
+      "catalogCoverage": 100,
+      "catalogCoverageSd": 0
+    }
+  ],
+  "methodology": {
+    "groundTruth": "For each simulated learner, the 3 not-yet-completed courses with the highest hidden utility (interest from the true goal + personal noise, difficulty fit to true ability, weakness in that skill, feasibility). Graded relevance 3/2/1 for NDCG.",
+    "observations": "Recommenders see only: stated goal (15% different from true goal), CEFR band from a noisy placement, sampled per-skill accuracies (about 60% of skills measured), completed courses.",
+    "metrics": "Precision@k (= Recall@k here), NDCG@k, HitRate@1, feasibility (share of recommendations the learner can enrol in under the platform prerequisite rules), catalogue coverage. In the API response, *Ci95 fields are 95% confidence half-widths over learners.",
+    "limitations": "Simulated, not real learners: the simulator is authored by the team, so results show that the model uses the signals sensibly, not that real learners will prefer it. Online metrics (click and enrolment from recommendations) are logged in RecommendationEvent for live validation."
+  },
+  "personas": [
+    {
+      "persona": "Minh Anh",
+      "goal": "Củng cố nền tảng",
+      "level": "A2",
+      "proposed": [
+        {
+          "title": "English Foundations",
+          "score": 0.95,
+          "why": "You are 38% through this course — keep the momentum."
+        },
+        {
+          "title": "Everyday English",
+          "score": 0.77,
+          "why": "You are 33% through this course — keep the momentum."
+        },
+        {
+          "title": "Core Vocabulary",
+          "score": 0.77,
+          "why": "You are 33% through this course — keep the momentum."
+        }
+      ],
+      "mostPopular": [
+        "English Foundations",
+        "Everyday English",
+        "Core Vocabulary"
+      ]
+    },
+    {
+      "persona": "Hoàng Nam",
+      "goal": "Học tập và công việc",
+      "level": "B1",
+      "proposed": [
+        {
+          "title": "Reading Essentials",
+          "score": 0.91,
+          "why": "Directly serves your goal (Reading)."
+        },
+        {
+          "title": "Writing for Work",
+          "score": 0.84,
+          "why": "You are 33% through this course — keep the momentum."
+        },
+        {
+          "title": "Vocabulary in Context",
+          "score": 0.7,
+          "why": "Supports your goal."
+        }
+      ],
+      "mostPopular": [
+        "Everyday English",
+        "Core Vocabulary",
+        "Reading Essentials"
+      ]
+    },
+    {
+      "persona": "Lan Phạm",
+      "goal": "Chuẩn bị thi cử",
+      "level": "B2",
+      "proposed": [
+        {
+          "title": "IELTS Reading & Writing",
+          "score": 0.81,
+          "why": "Directly serves your goal (Exam preparation)."
+        },
+        {
+          "title": "Academic Reading",
+          "score": 0.8,
+          "why": "Directly serves your goal (Reading)."
+        },
+        {
+          "title": "Exam Foundations",
+          "score": 0.74,
+          "why": "You are 33% through this course — keep the momentum."
+        }
+      ],
+      "mostPopular": [
+        "English Foundations",
+        "Everyday English",
+        "Core Vocabulary"
+      ]
+    }
+  ]
+}

@@ -265,14 +265,6 @@ test('11. ⚠️ UNENROLL & PROGRESS PRESERVATION: DELETE /courses/:id/unenroll 
   assert.equal(progressJson.data.percentages[prereqCourseId], 100);
 });
 
-test('12. Root URL compatibility: Both /courses/... and /api/courses/... work', async () => {
-  // Call root without /api prefix
-  const res = await fetch(`${rootUrl}/me/enrollments`, {
-    headers: testHeaders,
-  });
-  assert.equal(res.status, 200);
-});
-
 test('13. 🎓 PLACEMENT EXEMPTION: Student with B1/B2 level bypasses prerequisite and enrolls successfully', async () => {
   const b2StudentId = `b2-student-${Date.now()}`;
   await prisma.user.create({

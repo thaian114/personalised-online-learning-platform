@@ -111,7 +111,7 @@ test('3. 📊 STATS ACCURACY: Verification of course enrollment and completion c
       title: 'Admin Stats Test Course',
       description: 'Test description',
       level: 'Cơ bản',
-      category: 'Giao tiếp',
+      category: 'Viết',
       teacher: 'Giảng viên Test',
       status: 'published',
       lessons: {
@@ -226,10 +226,3 @@ test('5. PUT /admin/courses/:id/status - Admin toggles course visibility', async
   await prisma.course.deleteMany({ where: { id: toggleCourseId } });
 });
 
-test('6. Root URL compatibility: /admin/courses/stats without /api prefix works', async () => {
-  const res = await fetch(`${rootUrl}/admin/courses/stats`, { headers: adminHeaders });
-  const json = await res.json();
-  assert.equal(res.status, 200);
-  assert.equal(json.success, true);
-  assert.ok(json.data.overview);
-});

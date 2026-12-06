@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import app from '../src/backend/app.js';
 import prisma from '../src/backend/db/prisma.js';
+import { placementQuestions } from '../src/data.js';
 
 let server;
 let baseUrl;
@@ -18,7 +19,8 @@ const studentHeaders = {
 
 const instructorHeaders = {
   'Content-Type': 'application/json',
-  'x-user-id': testInstructorId,
+  // linh-tran owns the seeded courses; graders must own the course of the submission.
+  'x-user-id': 'linh-tran',
   'x-user-role': 'instructor',
 };
 
@@ -93,6 +95,18 @@ test('1. 🚨 SECURITY: GET /courses/:id/lessons/:lessonId/quiz strips answer an
   }
 });
 
+test('1b. Every lesson serves its own quiz (lessons 1 and 5 differ)', async () => {
+  const one = await (await fetch(`${baseUrl}/courses/foundations/lessons/1/quiz`)).json();
+  const five = await (await fetch(`${baseUrl}/courses/foundations/lessons/5/quiz`)).json();
+  assert.equal(one.data.questions.length, 3);
+  assert.ok(one.data.questions.every((q) => q.id.startsWith('foundations-1-')));
+  assert.ok(five.data.questions.every((q) => q.id.startsWith('foundations-5-')));
+  assert.notDeepEqual(
+    one.data.questions.map((q) => q.prompt),
+    five.data.questions.map((q) => q.prompt),
+  );
+});
+
 test('2. POST /courses/:id/lessons/:lessonId/quiz/submit - Grade quiz and return explanations', async () => {
   // Ground truth: q1 answer is 1, q2 is 2, q3 is 1, q4 is 2, q5 is 1, q6 is 2, q7 is 1, q8 is 2, q9 is 2, q10 is 1
   const answers = {
@@ -108,7 +122,13 @@ test('2. POST /courses/:id/lessons/:lessonId/quiz/submit - Grade quiz and return
     q10: 0, // wrong (correct is 1)
   }; // 8 correct out of 10 = 80%, score 8, passed
 
-  const res = await fetch(`${baseUrl}/courses/foundations/lessons/1/quiz/submit`, {
+  // A lesson without its own quiz (e.g. newly created by an instructor) uses the shared 10-question bank.
+  await prisma.lesson.upsert({
+    where: { courseId_id: { courseId: 'foundations', id: 99 } },
+    update: {},
+    create: { courseId: 'foundations', id: 99, title: 'Extra practice', orderIndex: 99 },
+  });
+  const res = await fetch(`${baseUrl}/courses/foundations/lessons/99/quiz/submit`, {
     method: 'POST',
     headers: studentHeaders,
     body: JSON.stringify({ answers }),
@@ -135,12 +155,13 @@ test('2. POST /courses/:id/lessons/:lessonId/quiz/submit - Grade quiz and return
       userId_courseId_lessonId: {
         userId: testStudentId,
         courseId: 'foundations',
-        lessonId: 1,
+        lessonId: 99,
       },
     },
   });
   assert.ok(saved);
   assert.equal(saved.score, 8);
+  await prisma.lesson.delete({ where: { courseId_id: { courseId: 'foundations', id: 99 } } });
 });
 
 // ==================== PLACEMENT TEST TESTS ====================
@@ -160,31 +181,11 @@ test('3. 🚨 SECURITY: GET /placement/test strips answer and explanation from 2
   }
 });
 
-test('4. POST /placement/submit - Score > 80% classifies student as B2 and updates User table', async () => {
-  // Submit 18 correct answers (90% > 80% => B2)
-  const answers = {
-    q1: 1,
-    q2: 2,
-    q3: 1,
-    q4: 2,
-    q5: 1,
-    q6: 2,
-    q7: 1,
-    q8: 2,
-    q9: 2,
-    q10: 1,
-    p11: 2,
-    p12: 1,
-    p13: 3,
-    p14: 0,
-    p15: 1,
-    p16: 2,
-    p17: 2,
-    p18: 1,
-    p19: 0, // wrong
-    p20: 0, // wrong
-  }; // 18/20 = 90%
-
+test('4. POST /placement/submit - passing every band (18/20) classifies B2 and updates User', async () => {
+  // Correct everywhere except one A1 and one B2 question: every band ≥ 3/5 → B2.
+  const answers = Object.fromEntries(
+    placementQuestions.map((q) => [q.id, ['a1-3', 'b2-5'].includes(q.id) ? (q.answer + 1) % 4 : q.answer]),
+  );
   const res = await fetch(`${baseUrl}/placement/submit`, {
     method: 'POST',
     headers: studentHeaders,
@@ -196,19 +197,21 @@ test('4. POST /placement/submit - Score > 80% classifies student as B2 and updat
   assert.equal(json.success, true);
   assert.equal(json.data.percentage, 90);
   assert.equal(json.data.level, 'B2');
+  assert.equal(json.data.bands.B2.correct, 4);
+  assert.ok(json.data.details.every((d) => d.band && d.skill));
 
-  // Verify User table was updated with level 'B2'
   const user = await prisma.user.findUnique({ where: { id: testStudentId } });
   assert.equal(user.level, 'B2');
 });
 
-test('5. POST /placement/submit - Score < 40% classifies student as A1', async () => {
-  // Submit only 2 correct answers (10% < 40% => A1)
-  const answers = {
-    q1: 1,
-    q2: 2,
-  }; // 2/20 = 10%
-
+test('5. POST /placement/submit - a high total without the basics does not give a high level', async () => {
+  // Only the B1 and B2 questions correct (10/20) but A1 and A2 failed → A1.
+  const answers = Object.fromEntries(
+    placementQuestions.map((q) => [
+      q.id,
+      q.band === 'B1' || q.band === 'B2' ? q.answer : (q.answer + 1) % 4,
+    ]),
+  );
   const res = await fetch(`${baseUrl}/placement/submit`, {
     method: 'POST',
     headers: studentHeaders,
@@ -217,8 +220,15 @@ test('5. POST /placement/submit - Score < 40% classifies student as A1', async (
   const json = await res.json();
 
   assert.equal(res.status, 200);
-  assert.equal(json.data.percentage, 10);
+  assert.equal(json.data.percentage, 50);
   assert.equal(json.data.level, 'A1');
+
+  const empty = await fetch(`${baseUrl}/placement/submit`, {
+    method: 'POST',
+    headers: studentHeaders,
+    body: JSON.stringify({ answers: {} }),
+  });
+  assert.equal((await empty.json()).data.level, 'A1');
 });
 
 // ==================== ASSIGNMENT & GRADING TESTS ====================
@@ -272,6 +282,14 @@ test('7. GET /instructor/submissions - Student role forbidden, Instructor role a
 });
 
 test('8. PUT /instructor/submissions/:id/grade - Instructor saves draft and publishes grade', async () => {
+  // An instructor who does not own the course cannot grade it
+  const otherRes = await fetch(`${baseUrl}/instructor/submissions/${createdSubmissionId}/grade`, {
+    method: 'PUT',
+    headers: { ...instructorHeaders, 'x-user-id': testInstructorId },
+    body: JSON.stringify({ score: 5, feedback: 'not mine' }),
+  });
+  assert.equal(otherRes.status, 403);
+
   // Test invalid score (> 10) -> 400 Bad Request
   const invalidRes = await fetch(`${baseUrl}/instructor/submissions/${createdSubmissionId}/grade`, {
     method: 'PUT',

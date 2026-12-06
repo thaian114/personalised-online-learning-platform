@@ -7,10 +7,7 @@ import {
   buildDAGAndTopologicalOrder,
   getRecommendedStartCourse,
 } from '../src/backend/modules/path/path.service.js';
-import {
-  calculateCourseScore,
-  getMostPopularBaseline,
-} from '../src/backend/modules/path/recommendation.service.js';
+
 
 let server;
 let baseUrl;
@@ -203,25 +200,24 @@ test('4. 🧠 RECOMMENDATIONS: Multi-factor scoring tailors courses according to
   assert.ok(hasExamOrAdvanced, 'Recommendations for B2 should prioritize Advanced or Exam prep courses');
 });
 
-test('5. 🔬 BENCHMARK EVALUATOR: Proposed algorithm outperforms Most Popular Baseline (Section 5.2 Rubric)', async () => {
-  const res = await fetch(`${baseUrl}/recommendations/benchmark`);
-  const json = await res.json();
+test('5. 🔬 BENCHMARK: proposed model beats Most Popular and rule baselines on simulated learners', async () => {
+  const unauth = await fetch(`${baseUrl}/recommendations/benchmark`);
+  assert.equal(unauth.status, 401, 'Benchmark requires authentication');
 
+  const res = await fetch(`${baseUrl}/recommendations/benchmark?learners=300`, {
+    headers: { 'x-user-id': testUserA1.id, 'x-user-role': 'student' },
+  });
+  const json = await res.json();
   assert.equal(res.status, 200);
   assert.equal(json.success, true);
 
-  const { evaluationSummary, detailedPersonaResults, methodology } = json.data;
-  assert.ok(evaluationSummary);
-  assert.ok(detailedPersonaResults.length === 3, 'Must evaluate across 3 student personas');
-  assert.ok(methodology);
-
-  // Compare summary metrics
-  const proposedRel = parseInt(evaluationSummary.proposedModel.averageRelevanceRate, 10);
-  const baselineRel = parseInt(evaluationSummary.baselineModel.averageRelevanceRate, 10);
-  assert.ok(
-    proposedRel >= baselineRel,
-    `Proposed personalized model (${proposedRel}%) must achieve higher or equal relevance than Most Popular baseline (${baselineRel}%)`,
-  );
+  const { results, setup, methodology, online } = json.data;
+  assert.ok(setup.simulatedLearners >= 250);
+  assert.ok(methodology.limitations, 'Report must disclose limitations');
+  assert.ok(online && typeof online.impressions === 'number');
+  const by = Object.fromEntries(results.map((r) => [r.key, r]));
+  assert.ok(by.proposed.ndcgAtK > by.mostPopular.ndcgAtK, 'Proposed must beat Most Popular on NDCG@3');
+  assert.ok(by.proposed.ndcgAtK > by.ruleBased.ndcgAtK, 'Proposed must beat the rule baseline on NDCG@3');
 });
 
 test('6. 🎯 PUT /api/me/goal - Update user learning goal in database', async () => {
@@ -253,17 +249,32 @@ test('6. 🎯 PUT /api/me/goal - Update user learning goal in database', async (
   assert.equal(invalidRes.status, 400);
 });
 
-test('7. 🌐 URL COMPATIBILITY: Both /api/... and root /... paths work identically', async () => {
-  const rootPathRes = await fetch(`${rootUrl}/path/me`, {
-    headers: { 'x-user-id': testUserA1.id, 'x-user-role': 'student' },
+test('7. 🔒 Recommendation endpoints require authentication and log events', async () => {
+  assert.equal((await fetch(`${baseUrl}/path/me`)).status, 401);
+  assert.equal((await fetch(`${baseUrl}/recommendations`)).status, 401);
+
+  const headers = { 'x-user-id': testUserA1.id, 'x-user-role': 'student' };
+  const rec = await fetch(`${baseUrl}/recommendations?limit=3&log=1`, { headers });
+  const recJson = await rec.json();
+  assert.equal(rec.status, 200);
+  assert.equal(recJson.data.recommendations.length, 3);
+  const impressions = await prisma.recommendationEvent.count({
+    where: { userId: testUserA1.id, event: 'impression' },
   });
-  assert.equal(rootPathRes.status, 200);
+  assert.ok(impressions >= 3);
 
-  const rootRecRes = await fetch(`${rootUrl}/recommendations`);
-  assert.equal(rootRecRes.status, 200);
-
-  const rootBenchRes = await fetch(`${rootUrl}/recommendations/benchmark`);
-  assert.equal(rootBenchRes.status, 200);
+  const click = await fetch(`${baseUrl}/recommendations/events`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ courseId: recJson.data.recommendations[0].id, event: 'click', rank: 1 }),
+  });
+  assert.equal(click.status, 201);
+  const bad = await fetch(`${baseUrl}/recommendations/events`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ courseId: 'x', event: 'hack' }),
+  });
+  assert.equal(bad.status, 400);
 });
 
 test('8. 🎓 PLACEMENT EXEMPTION IN DAG: B1/B2 student has higher-level courses unlocked with unlockedReason', async () => {

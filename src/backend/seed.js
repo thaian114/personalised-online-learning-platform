@@ -2,7 +2,7 @@
 // Imports default courses, lessons, questions, and assignments matching src/data.js
 
 import prisma from './db/prisma.js';
-import { getLessonContent } from '../course-content.js';
+import { allLessons, getLessonContent } from '../course-content.js';
 import { hashPassword } from './modules/users/users.service.js';
 import {
   goals,
@@ -11,6 +11,7 @@ import {
   getLessons,
   quizQuestions,
   placementQuestions,
+  placementLevel,
   defaultAssignment,
   initialSubmissions,
   createInitialState,
@@ -29,6 +30,8 @@ async function main() {
         active: user.active ?? true,
         goal: user.goal || goals[0],
         dailyMinutes: user.dailyMinutes || 20,
+        // Re-hash on every seed so old plaintext/default passwords are migrated.
+        password: hashPassword('Demo@123'),
       },
       create: {
         id: user.id,
@@ -204,6 +207,26 @@ async function main() {
       },
     });
   }
+  // Lesson-specific quizzes for every lesson (course-content.js + course-library.js).
+  for (const [key, content] of Object.entries(allLessons)) {
+    const [courseId, lessonNumber] = key.split(':');
+    const lessonId = Number(lessonNumber);
+    for (const [i, q] of (content.questions || []).entries()) {
+      await prisma.question.create({
+        data: {
+          id: `${courseId}-${lessonId}-${q.id}`,
+          type: 'lesson_quiz',
+          courseId,
+          lessonId,
+          prompt: q.prompt,
+          options: JSON.stringify(q.options),
+          answer: q.answer,
+          explanation: q.explanation,
+          orderIndex: i + 1,
+        },
+      });
+    }
+  }
   console.log('✅ Seeded quiz and placement questions successfully');
 
   // 6. Seed Default Assignment for Foundations
@@ -283,7 +306,173 @@ async function main() {
   }
   console.log('✅ Seeded initial notifications successfully');
 
+  // 9. Demo learner profiles for the advanced component (Direction 2).
+  // Three students with different goals, levels, histories and skill profiles so the demo can show
+  // recommendations and learning paths changing per learner.
+  await seedDemoLearners();
+
+  // 10. Discussions, reports and audit log (spec 4.5 / 4.6)
+  await seedInteraction(initialState);
+
   console.log('🎉 Seeding finished successfully!');
+}
+
+function answersWith(wrongIds) {
+  // Correct answer for every placement question except the listed ones.
+  return Object.fromEntries(
+    placementQuestions.map((q) => [
+      q.id,
+      wrongIds.includes(q.id) ? (q.answer + 1) % q.options.length : q.answer,
+    ]),
+  );
+}
+
+async function completeLessons(userId, courseId, count) {
+  const lessons = await prisma.lesson.findMany({
+    where: { courseId },
+    orderBy: { orderIndex: 'asc' },
+    take: count,
+  });
+  for (const l of lessons) {
+    await prisma.lessonProgress.upsert({
+      where: { userId_courseId_lessonId: { userId, courseId, lessonId: l.id } },
+      update: {},
+      create: { userId, courseId, lessonId: l.id },
+    });
+  }
+}
+
+async function seedDemoLearners() {
+  const learners = [
+    {
+      id: 'minh-anh',
+      email: 'minhanh@example.com',
+      name: 'Minh Anh',
+      goal: 'Củng cố nền tảng',
+      level: 'A2',
+      // A1 4/5, A2 3/5, B1 2/5, B2 2/5 → A2. Grammar is the weak skill (1/8).
+      wrong: ['a1-1', 'a2-1', 'a2-2', 'b1-1', 'b1-2', 'b1-5', 'b2-1', 'b2-2', 'b2-4'],
+      enrolled: { foundations: 3, everyday: 2, vocabulary: 2 },
+    },
+    {
+      id: 'hoang-nam',
+      email: 'hoangnam@example.com',
+      name: 'Hoàng Nam',
+      goal: 'Học tập và công việc',
+      level: 'B1',
+      // A1 4/5, A2 4/5, B1 3/5, B2 2/5 → B1. Reading is the weak skill (0/4).
+      wrong: ['a1-4', 'a2-4', 'b1-3', 'b1-4', 'b2-1', 'b2-3', 'b2-4'],
+      enrolled: { foundations: 'all', writing: 'all', workplace: 2 },
+    },
+    {
+      id: 'lan-pham',
+      email: 'lanpham@example.com',
+      name: 'Lan Phạm',
+      goal: 'Chuẩn bị thi cử',
+      level: 'B2',
+      // 4/5 in B1 and B2 → B2. Reading slightly weaker.
+      wrong: ['b1-4', 'b2-4'],
+      enrolled: { exam: 2 },
+    },
+  ];
+
+  for (const l of learners) {
+    await prisma.user.upsert({
+      where: { email: l.email },
+      update: { name: l.name, goal: l.goal, level: l.level, role: 'student', active: true },
+      create: {
+        id: l.id,
+        email: l.email,
+        name: l.name,
+        password: hashPassword('Demo@123'),
+        role: 'student',
+        goal: l.goal,
+        level: l.level,
+        active: true,
+      },
+    });
+    const user = await prisma.user.findUnique({ where: { email: l.email } });
+    const answers = answersWith(l.wrong);
+    const computed = placementLevel(answers).level;
+    if (computed !== l.level) throw new Error(`Seed profile ${l.id}: expected ${l.level}, got ${computed}`);
+    const correctCount = placementQuestions.length - l.wrong.length;
+    const percentage = Math.round((correctCount / placementQuestions.length) * 100);
+    await prisma.placementResult.upsert({
+      where: { userId: user.id },
+      update: { answers: JSON.stringify(answers), correctCount, percentage, score: correctCount / 2, level: l.level },
+      create: {
+        userId: user.id,
+        answers: JSON.stringify(answers),
+        correctCount,
+        percentage,
+        score: correctCount / 2,
+        totalQuestions: placementQuestions.length,
+        level: l.level,
+      },
+    });
+    for (const [courseId, count] of Object.entries(l.enrolled)) {
+      await prisma.enrollment.upsert({
+        where: { userId_courseId: { userId: user.id, courseId } },
+        update: {},
+        create: { userId: user.id, courseId },
+      });
+      await completeLessons(user.id, courseId, count === 'all' ? 1000 : count);
+    }
+  }
+  console.log('✅ Seeded demo learner profiles (Minh Anh, Hoàng Nam, Lan Phạm)');
+}
+
+async function seedInteraction(initialState) {
+  for (const d of initialState.discussions || []) {
+    await prisma.discussion.upsert({
+      where: { id: d.id },
+      update: {},
+      create: {
+        id: d.id,
+        courseId: d.courseId,
+        lessonId: d.lessonId,
+        userId: d.userId,
+        text: d.text,
+        reply: d.reply || null,
+        replyBy: d.reply ? 'Linh Trần' : null,
+        repliedAt: d.reply ? new Date() : null,
+      },
+    });
+  }
+  const users = await prisma.user.findMany({ select: { id: true, name: true } });
+  const byName = new Map(users.map((u) => [u.name, u.id]));
+  for (const r of initialState.reports || []) {
+    const reporterId = byName.get(r.reporter) || 'minh-anh';
+    await prisma.report.upsert({
+      where: { id: r.id },
+      update: {},
+      create: {
+        id: r.id,
+        title: r.title,
+        context: r.context,
+        content: r.content,
+        reporterId,
+        status: r.status,
+        note: r.note || '',
+        createdAt: new Date(r.createdAt),
+      },
+    });
+  }
+  for (const log of initialState.logs || []) {
+    await prisma.auditLog.upsert({
+      where: { id: log.id },
+      update: {},
+      create: {
+        id: log.id,
+        actorId: 'admin',
+        actor: log.actor,
+        action: log.action,
+        target: log.target,
+        createdAt: new Date(log.createdAt),
+      },
+    });
+  }
+  console.log('✅ Seeded discussions, reports and audit log');
 }
 
 main()

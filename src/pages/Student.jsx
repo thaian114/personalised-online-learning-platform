@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   BackLink,
@@ -20,12 +20,86 @@ import {
   Tabs,
 } from '../components';
 import { canEnroll, getLessons, normalizeSearch, progressOf } from '../data';
+import { learningApi, personalApi } from '../api';
 import { useStore } from '../store';
 
-// TODO(API_RECOMMENDATIONS): "Dành riêng cho bạn" đang lấy 3 khóa published đầu tiên.
-// Nhận danh sách có thứ tự + lý do từ BE; LearningPath bên dưới cũng đang dùng ID cố định.
+export const LEVELS = ['Cơ bản', 'Trung cấp', 'Nâng cao'];
+export const CATEGORIES = ['Ngữ pháp', 'Từ vựng', 'Đọc hiểu', 'Viết', 'Luyện thi'];
+const FACTOR_LABELS = {
+  goal: 'Mục tiêu',
+  level: 'Trình độ',
+  readiness: 'Sẵn sàng (tiên quyết)',
+  need: 'Kỹ năng cần bù',
+  continuity: 'Đang học dở',
+  popularity: 'Độ phổ biến',
+};
+
+/** Load data from the API with loading / error state; `reload` re-runs the request. */
+export function useRemote(load, deps) {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const run = useCallback(load, deps);
+  const reload = useCallback(() => {
+    let alive = true;
+    setLoading(true);
+    setError('');
+    run()
+      .then((value) => alive && setData(value))
+      .catch((err) => alive && setError(err.message || 'Không tải được dữ liệu'))
+      .finally(() => alive && setLoading(false));
+    return () => {
+      alive = false;
+    };
+  }, [run]);
+  useEffect(() => reload(), [reload]);
+  return { data, error, loading, reload };
+}
+
+export function RemoteState({ loading, error, onRetry, children }) {
+  if (loading) return <p aria-busy="true">Đang tải…</p>;
+  if (error)
+    return (
+      <Notice tone="warning" title="Chưa tải được dữ liệu" icon="lock-keyhole">
+        {error}{' '}
+        {onRetry && (
+          <button className="text-link" onClick={onRetry}>
+            Thử lại
+          </button>
+        )}
+      </Notice>
+    );
+  return children;
+}
+
+/** Weighted contribution of each factor to the final score (explainability). */
+export function ScoreBreakdown({ contributions, weights }) {
+  if (!contributions) return null;
+  return (
+    <div className="score-bars" aria-label="Phân rã điểm gợi ý">
+      {Object.entries(contributions).map(([key, value]) => (
+        <div className="score-bar" key={key}>
+          <span>{FACTOR_LABELS[key] || key}</span>
+          <span className="score-bar-track">
+            <span
+              className="score-bar-fill"
+              style={{ width: Math.round((value / (weights?.[key] || 1)) * 100) + '%' }}
+            />
+          </span>
+          <small>{value.toFixed(2)}</small>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ==================== Dashboard ====================
+
 export function Dashboard() {
   const { state } = useStore();
+  const [why, setWhy] = useState(null);
+  const recs = useRemote(() => personalApi.recommendations(3, true), [state.profile.goal, state.profile.level]);
   const active = state.courses.filter(
     (c) => state.enrolled.includes(c.id) && c.status === 'published',
   );
@@ -36,6 +110,7 @@ export function Dashboard() {
     ? getLessons(current).find((l) => !state.completed[current.id]?.includes(l.id)) ||
       getLessons(current)[0]
     : null;
+  const courseById = new Map(state.courses.map((c) => [c.id, c]));
   return (
     <>
       <Heading
@@ -45,40 +120,26 @@ export function Dashboard() {
       <div className="dashboard-hero">
         <Card className="continue-card">
           <Badge>{current ? 'TIẾP TỤC HỌC' : 'BẮT ĐẦU HÀNH TRÌNH'}</Badge>
-          <h2>
-            {current?.id === 'foundations' && nextLesson?.id === 4 ? (
-              <>
-                Tự tin với
-                <br />
-                thì hiện tại đơn.
-              </>
-            ) : current ? (
-              nextLesson.title
-            ) : (
-              <>
-                Bước đầu nhỏ.
-                <br />
-                Thay đổi lớn.
-              </>
-            )}
-          </h2>
+          <h2>{current && nextLesson ? nextLesson.title : 'Bước đầu nhỏ. Thay đổi lớn.'}</h2>
           <p>
-            {current
+            {current && nextLesson
               ? current.title + ' · Bài ' + nextLesson.id + ' / ' + current.lessons
               : 'Khám phá khóa học phù hợp với mục tiêu của bạn.'}
           </p>
           <div className="split">
-            <Button to={current ? '/learn/' + current.id + '/' + nextLesson.id : '/courses'}>
+            <Button
+              to={current && nextLesson ? '/learn/' + current.id + '/' + nextLesson.id : '/courses'}
+            >
               {current ? 'Tiếp tục bài học' : 'Khám phá khóa học'}
             </Button>
-            {current && <small>{nextLesson.minutes} phút</small>}
+            {current && nextLesson && <small>{nextLesson.minutes} phút</small>}
           </div>
         </Card>
         <Card className="goal-card">
           <Icon name="route" />
-          <p>Mục tiêu của bạn</p>
+          <p>Mục tiêu · Trình độ {state.profile.level || 'A1'}</p>
           <h2>{state.profile.goal}</h2>
-          <p>Lộ trình được điều chỉnh từ mục tiêu và kết quả đầu vào.</p>
+          <p>Lộ trình được điều chỉnh từ mục tiêu, kết quả đầu vào và các bài bạn đã học.</p>
           <Button to="/path" variant="secondary">
             Xem lộ trình
           </Button>
@@ -99,113 +160,184 @@ export function Dashboard() {
         />
       </div>
       <SectionHeading title="Dành riêng cho bạn" to="/courses" />
-      <div className="course-grid">
-        {state.courses
-          .filter((c) => c.status === 'published')
-          .slice(0, 3)
-          .map((course) => (
-            <CourseCard key={course.id} course={course} />
-          ))}
-      </div>
+      <RemoteState loading={recs.loading} error={recs.error} onRetry={recs.reload}>
+        <div className="course-grid">
+          {(recs.data?.recommendations || []).map((rec) => {
+            const course = courseById.get(rec.id);
+            if (!course) return null;
+            return (
+              <div className="stack" key={rec.id}>
+                <CourseCard
+                  course={course}
+                  enrolled={state.enrolled.includes(rec.id)}
+                  reasons={rec.reasons}
+                  onOpen={() => personalApi.event(rec.id, 'click', rec.rank, rec.score)}
+                />
+                <Button variant="ghost" onClick={() => setWhy(rec)}>
+                  Vì sao gợi ý khóa này? · {Math.round(rec.score * 100)}%
+                </Button>
+              </div>
+            );
+          })}
+        </div>
+        {recs.data && !recs.data.recommendations.length && (
+          <Empty title="Bạn đã hoàn thành mọi khóa học" description="Chúc mừng!" />
+        )}
+      </RemoteState>
+      <Modal open={Boolean(why)} title={why?.title || ''} onClose={() => setWhy(null)}>
+        {why && (
+          <>
+            <p>
+              Điểm phù hợp: <strong>{Math.round(why.score * 100)}%</strong> · Hạng {why.rank}
+            </p>
+            <ul className="check-list">
+              {why.reasons.map((text) => (
+                <li key={text}>
+                  <Icon name="check" />
+                  {text}
+                </li>
+              ))}
+            </ul>
+            <h3>Đóng góp của từng yếu tố</h3>
+            <ScoreBreakdown contributions={why.contributions} weights={recs.data?.meta?.weights} />
+            <small>
+              Thuật toán {recs.data?.meta?.algorithm}: tổng có trọng số của mục tiêu, trình độ, điều
+              kiện tiên quyết, kỹ năng yếu, việc đang học dở và độ phổ biến.{' '}
+              <Link className="text-link" to="/evaluation">
+                Xem kết quả đánh giá
+              </Link>
+            </small>
+          </>
+        )}
+      </Modal>
     </>
   );
 }
 
-// TODO(API_RECOMMENDATIONS): Thay danh sách ID cố định bằng lộ trình của người học từ BE.
-// Khi goal, placement hoặc tiến độ đổi, tải lại lộ trình và lý do đề xuất.
+// ==================== Learning path ====================
+
 export function LearningPath() {
   const { state } = useStore();
-  const courses = state.courses.filter((c) =>
-    ['foundations', 'everyday', 'reading', 'exam'].includes(c.id),
-  );
-  const done = courses.filter((c) => progressOf(c, state.completed) === 100).length;
+  const path = useRemote(() => personalApi.path(), [state.profile.goal, state.profile.level, state.completed]);
+  const data = path.data;
   return (
     <>
       <Heading
         title="Lộ trình của bạn"
-        description="Một hành trình phù hợp với mục tiêu và trình độ hiện tại."
+        description="Thứ tự học theo điều kiện tiên quyết, xếp hạng theo mục tiêu và trình độ của bạn."
         actions={
           <Button variant="secondary" to="/onboarding/goal">
             Điều chỉnh mục tiêu
           </Button>
         }
       />
-      <Card className="path-banner">
-        <div>
-          <Badge>{state.profile.goal}</Badge>
-          <h2>Xây nền vững, học tự tin.</h2>
-          <p>Dựa trên mục tiêu học tập, kết quả kiểm tra và các bài bạn đã hoàn thành.</p>
-        </div>
-        <div className="path-progress">
-          <strong>
-            {done} / {courses.length}
-          </strong>
-          <small>chặng đã hoàn thành</small>
-        </div>
-      </Card>
-      <div className="path-list">
-        {courses.map((course, index) => {
-          const percent = progressOf(course, state.completed);
-          const unlocked = canEnroll(course, state.courses, state.completed, state);
-          const prerequisite = state.courses.find((c) => c.id === course.prerequisite);
-          const isExempt =
-            unlocked &&
-            Boolean(course.prerequisite) &&
-            progressOf(prerequisite, state.completed) < 100;
-          return (
-            <Card key={course.id} className={'path-step ' + (unlocked ? '' : 'path-locked')}>
-              <span className="path-number">
-                {percent === 100 ? <Icon name="check" /> : String(index + 1).padStart(2, '0')}
-              </span>
-              <div className="path-step-copy">
-                <div className="split">
-                  <h2>{course.title}</h2>
-                  <Badge tone={percent === 100 ? 'success' : !unlocked ? 'neutral' : 'primary'}>
-                    {percent === 100
-                      ? 'Hoàn thành'
-                      : !unlocked
-                        ? 'Chưa mở khóa'
-                        : isExempt
-                          ? 'Miễn tiên quyết'
-                          : state.enrolled.includes(course.id)
-                            ? 'Đang học'
-                            : 'Sẵn sàng'}
-                  </Badge>
+      <RemoteState loading={path.loading && !data} error={path.error} onRetry={path.reload}>
+        {data && (
+          <>
+            <Card className="path-banner">
+              <div>
+                <div className="chip-row">
+                  <Badge>{data.user.goal}</Badge>
+                  <Badge tone="neutral">Trình độ {data.user.level}</Badge>
                 </div>
-                <p>{course.description}</p>
-                {!unlocked ? (
-                  <small className="inline-icon">
-                    <Icon name="lock-keyhole" />
-                    Hoàn thành{' '}
-                    {prerequisite?.title || 'kiến thức tiên quyết'}{' '}
-                    để mở khóa.
-                  </small>
-                ) : isExempt ? (
-                  <small className="inline-icon" style={{ color: 'var(--color-primary, #2563eb)' }}>
-                    <Icon name="check" />
-                    Được mở khóa nhờ đạt điểm cao trong bài kiểm tra đầu vào.
-                  </small>
-                ) : (
-                  <Progress value={percent} label="Tiến độ" />
-                )}
+                <h2>
+                  {data.nextStep ? 'Bước tiếp theo: ' + data.nextStep.title : 'Bạn đã hoàn thành lộ trình!'}
+                </h2>
+                <p>{data.nextStep?.reasons?.[0] || 'Dựa trên mục tiêu, kết quả kiểm tra và các bài đã hoàn thành.'}</p>
               </div>
-              <Button variant={unlocked ? 'primary' : 'secondary'} to={'/courses/' + course.id}>
-                {unlocked ? 'Xem khóa học' : 'Xem điều kiện'}
-              </Button>
+              <div className="path-progress">
+                <strong>
+                  {data.summary.completedCount} / {data.summary.totalCourses}
+                </strong>
+                <small>khóa đã hoàn thành</small>
+              </div>
             </Card>
-          );
-        })}
-      </div>
-      <Notice title="Vì sao lộ trình có thứ tự này?" icon="route">
-        Nền tảng ngữ pháp giúp bạn tự tin trước khi luyện đọc và làm bài thi. Các gợi ý trong bản
-        dùng thử sử dụng dữ liệu mẫu.
-      </Notice>
+            <div className="path-list">
+              {data.nodes.map((node, index) => {
+                const unlocked = node.status !== 'locked';
+                return (
+                  <Card
+                    key={node.id}
+                    className={
+                      'path-step ' + (unlocked ? '' : 'path-locked ') + (node.isRecommendedNext ? 'path-next' : '')
+                    }
+                  >
+                    <span className="path-number">
+                      {node.status === 'completed' ? (
+                        <Icon name="check" />
+                      ) : (
+                        String(index + 1).padStart(2, '0')
+                      )}
+                    </span>
+                    <div className="path-step-copy">
+                      <div className="split">
+                        <h2>{node.title}</h2>
+                        <div className="chip-row">
+                          {node.isRecommendedNext && <Badge tone="success">Nên học tiếp</Badge>}
+                          {node.inGoalFocus && node.status !== 'completed' && (
+                            <Badge>Trọng tâm mục tiêu</Badge>
+                          )}
+                          <Badge
+                            tone={
+                              node.status === 'completed'
+                                ? 'success'
+                                : node.status === 'locked'
+                                  ? 'neutral'
+                                  : 'primary'
+                            }
+                          >
+                            {node.status === 'completed'
+                              ? 'Hoàn thành'
+                              : node.status === 'locked'
+                                ? 'Chưa mở khóa'
+                                : node.unlockedReason
+                                  ? 'Miễn tiên quyết'
+                                  : node.isEnrolled
+                                    ? 'Đang học'
+                                    : 'Sẵn sàng'}
+                          </Badge>
+                        </div>
+                      </div>
+                      <p>
+                        {node.level} · {node.category}
+                        {node.score !== null && node.status !== 'completed'
+                          ? ' · Mức phù hợp ' + Math.round(node.score * 100) + '%'
+                          : ''}
+                      </p>
+                      {node.status === 'locked' ? (
+                        <small className="inline-icon">
+                          <Icon name="lock-keyhole" />
+                          Hoàn thành {node.lockedBy?.title || 'khóa tiên quyết'} để mở khóa.
+                        </small>
+                      ) : node.status === 'completed' ? null : (
+                        <>
+                          {node.reasons?.[0] && <small>{node.reasons[0]}</small>}
+                          {node.unlockedReason && <small>{node.unlockedReason}</small>}
+                          {node.isEnrolled && <Progress value={node.progress} label="Tiến độ" />}
+                        </>
+                      )}
+                    </div>
+                    <Button variant={unlocked ? 'primary' : 'secondary'} to={'/courses/' + node.id}>
+                      {unlocked ? 'Xem khóa học' : 'Xem điều kiện'}
+                    </Button>
+                  </Card>
+                );
+              })}
+            </div>
+            <Notice title="Vì sao lộ trình có thứ tự này?" icon="route">
+              Các khóa được sắp theo điều kiện tiên quyết (sắp xếp tô-pô trên đồ thị khóa học). Trong
+              số khóa đã mở, hệ thống đề xuất khóa có điểm phù hợp cao nhất với mục tiêu, trình độ
+              CEFR và kỹ năng còn yếu của bạn.
+            </Notice>
+          </>
+        )}
+      </RemoteState>
     </>
   );
 }
 
-// TODO(API_COURSES): Đang lọc/sắp xếp toàn bộ state.courses tại client; nối GET courses.
-// Nếu BE phân trang, gửi q/level/category/sort và dùng total/cursor từ BE, không lọc riêng một trang.
+// ==================== Catalogue ====================
+
 export function Catalog() {
   const { state } = useStore();
   const [params, setParams] = useSearchParams();
@@ -214,11 +346,15 @@ export function Catalog() {
   const [category, setCategory] = useState('');
   const [sort, setSort] = useState('recommended');
   const [filterOpen, setFilterOpen] = useState(false);
+  const ranking = useRemote(() => personalApi.recommendations(20), [state.profile.goal, state.profile.level]);
+  const rank = new Map((ranking.data?.recommendations || []).map((r) => [r.id, r]));
   const courses = state.courses
     .filter(
       (c) =>
         c.status === 'published' &&
-        normalizeSearch(c.title + ' ' + c.description).includes(normalizeSearch(query)) &&
+        normalizeSearch(c.title + ' ' + c.description + ' ' + c.category).includes(
+          normalizeSearch(query),
+        ) &&
         (!level || c.level === level) &&
         (!category || c.category === category),
     )
@@ -227,7 +363,7 @@ export function Catalog() {
         ? a.title.localeCompare(b.title)
         : sort === 'shortest'
           ? a.hours - b.hours
-          : 0,
+          : (rank.get(b.id)?.score ?? -1) - (rank.get(a.id)?.score ?? -1),
     );
   function filters() {
     return (
@@ -239,8 +375,9 @@ export function Catalog() {
           onChange={(event) => setLevel(event.target.value)}
         >
           <option value="">Tất cả trình độ</option>
-          <option>Cơ bản</option>
-          <option>Trung cấp</option>
+          {LEVELS.map((value) => (
+            <option key={value}>{value}</option>
+          ))}
         </Field>
         <Field
           label="Kỹ năng"
@@ -249,7 +386,7 @@ export function Catalog() {
           onChange={(event) => setCategory(event.target.value)}
         >
           <option value="">Tất cả kỹ năng</option>
-          {['Ngữ pháp', 'Giao tiếp', 'Đọc hiểu', 'Nghe', 'Luyện thi'].map((value) => (
+          {CATEGORIES.map((value) => (
             <option key={value}>{value}</option>
           ))}
         </Field>
@@ -299,7 +436,7 @@ export function Catalog() {
           value={sort}
           onChange={(event) => setSort(event.target.value)}
         >
-          <option value="recommended">Phù hợp nhất</option>
+          <option value="recommended">Phù hợp nhất với bạn</option>
           <option value="title">Tên A–Z</option>
           <option value="shortest">Thời lượng ngắn nhất</option>
         </Field>
@@ -307,7 +444,11 @@ export function Catalog() {
       {courses.length ? (
         <div className="course-grid">
           {courses.map((course) => (
-            <CourseCard key={course.id} course={course} />
+            <CourseCard
+              key={course.id}
+              course={course}
+              reasons={sort === 'recommended' ? rank.get(course.id)?.reasons : null}
+            />
           ))}
         </div>
       ) : (
@@ -368,10 +509,14 @@ export function LessonOutline({ course, activeId, onSelect }) {
   );
 }
 
+// ==================== Course detail & enrolment ====================
+
 export function CourseDetail() {
   const { courseId } = useParams();
-  const { state, update, notify } = useStore();
+  const { state, notify, refresh } = useStore();
   const navigate = useNavigate();
+  const [pending, setPending] = useState(false);
+  const personal = useRemote(() => personalApi.recommendations(20), [courseId, state.profile.goal]);
   const course = state.courses.find((c) => c.id === courseId && c.status === 'published');
   if (!course)
     return (
@@ -383,18 +528,23 @@ export function CourseDetail() {
     );
   const enrolled = state.enrolled.includes(courseId);
   const allowed = canEnroll(course, state.courses, state.completed, state);
-  const hasQuiz =
-    state.courseSettings?.[courseId]?.hasQuiz !== false &&
-    state.questionEdits[courseId]?.length !== 0;
   const prerequisite = state.courses.find((c) => c.id === course.prerequisite);
   const next = getLessons(course).find((l) => !state.completed[course.id]?.includes(l.id))?.id || 1;
-  function enroll() {
-    // TODO(API_ENROLLMENT): BE kiểm tiên quyết/trạng thái khóa rồi tạo đăng ký; chờ thành công
-    // mới update/navigate. Nối luôn hủy đăng ký tại MyCourses, giữ chính sách bảo lưu tiến độ.
-    if (!allowed) return;
-    update((previous) => ({ enrolled: [...new Set([...previous.enrolled, courseId])] }));
-    notify('Đã đăng ký ' + course.title + '.');
-    navigate('/learn/' + course.id + '/' + next);
+  const rec = personal.data?.recommendations?.find((r) => r.id === courseId);
+  async function enroll() {
+    if (!allowed || pending) return;
+    setPending(true);
+    try {
+      await learningApi.enroll(courseId);
+      if (rec) void personalApi.event(courseId, 'enroll', rec.rank, rec.score);
+      await refresh('progress', 'courses');
+      notify('Đã đăng ký ' + course.title + '.');
+      navigate('/learn/' + course.id + '/' + next);
+    } catch (error) {
+      notify(error.message, 'danger');
+    } finally {
+      setPending(false);
+    }
   }
   return (
     <>
@@ -427,12 +577,15 @@ export function CourseDetail() {
           <p>
             {course.lessons} bài học · {course.hours} giờ nội dung
             <br />
-            {hasQuiz ? 'Quiz và bài tập thực hành' : 'Bài tập tự luận thực hành (Writing Task 1)'}
+            {course.level} · {course.category}
             <br />
             Giảng viên: {course.teacher}
           </p>
-          <Notice title="Vì sao phù hợp?" icon="route">
-            {course.reason}
+          <Notice
+            title={rec ? `Vì sao phù hợp với bạn? (${Math.round(rec.score * 100)}%)` : 'Vì sao phù hợp?'}
+            icon="route"
+          >
+            {rec ? rec.reasons.join(' ') : course.reason}
           </Notice>
           <Notice
             tone={allowed ? 'success' : 'warning'}
@@ -444,7 +597,7 @@ export function CourseDetail() {
                 (allowed
                   ? progressOf(prerequisite, state.completed) === 100
                     ? ' đã hoàn thành.'
-                    : ' (Được miễn điều kiện tiên quyết nhờ điểm kiểm tra đầu vào).'
+                    : ' (Được miễn điều kiện tiên quyết nhờ kết quả kiểm tra đầu vào).'
                   : ' cần đạt 100% tiến độ.')
               : 'Khóa học này không yêu cầu kiến thức tiên quyết.'}
           </Notice>
@@ -454,8 +607,8 @@ export function CourseDetail() {
               <Button to={'/learn/' + course.id + '/' + next}>Tiếp tục học</Button>
             </>
           ) : (
-            <Button onClick={enroll} disabled={!allowed}>
-              Đăng ký học
+            <Button onClick={enroll} disabled={!allowed || pending}>
+              {pending ? 'Đang đăng ký…' : 'Đăng ký học'}
             </Button>
           )}
           {!allowed && prerequisite && (
@@ -471,9 +624,10 @@ export function CourseDetail() {
 }
 
 export function MyCourses() {
-  const { state, update, notify } = useStore();
+  const { state, notify, refresh } = useStore();
   const [tab, setTab] = useState('active');
   const [cancelId, setCancelId] = useState(null);
+  const [pending, setPending] = useState(false);
   const courses = state.courses.filter(
     (c) =>
       state.enrolled.includes(c.id) &&
@@ -482,6 +636,20 @@ export function MyCourses() {
         ? progressOf(c, state.completed) === 100
         : progressOf(c, state.completed) < 100),
   );
+  async function unenroll() {
+    if (pending) return;
+    setPending(true);
+    try {
+      await learningApi.unenroll(cancelId);
+      await refresh('progress');
+      setCancelId(null);
+      notify('Đã hủy đăng ký khóa học.');
+    } catch (error) {
+      notify(error.message, 'danger');
+    } finally {
+      setPending(false);
+    }
+  }
   return (
     <>
       <Heading
@@ -542,16 +710,7 @@ export function MyCourses() {
           <Button variant="secondary" onClick={() => setCancelId(null)}>
             Tiếp tục học
           </Button>
-          <Button
-            variant="danger"
-            onClick={() => {
-              update((previous) => ({
-                enrolled: previous.enrolled.filter((id) => id !== cancelId),
-              }));
-              setCancelId(null);
-              notify('Đã hủy đăng ký khóa học.');
-            }}
-          >
+          <Button variant="danger" disabled={pending} onClick={unenroll}>
             Xác nhận hủy
           </Button>
         </div>
@@ -560,32 +719,31 @@ export function MyCourses() {
   );
 }
 
-// TODO(API_PROGRESS): Số liệu tính từ completed/quizResults/submissions trong cache học viên.
-// Nạp tiến độ và kết quả được BE cấp quyền; làm mới sau hoàn thành bài, nộp quiz hoặc chấm bài.
+// ==================== Progress ====================
+
 export function StudentProgress() {
   const { state } = useStore();
   const courses = state.courses.filter((c) => state.enrolled.includes(c.id));
   const done = courses.reduce((sum, c) => sum + (state.completed[c.id]?.length || 0), 0);
   const total = courses.reduce((sum, c) => sum + c.lessons, 0);
   const quiz = Object.values(state.quizResults).sort((a, b) =>
-    b.createdAt.localeCompare(a.createdAt),
+    String(b.createdAt).localeCompare(String(a.createdAt)),
   );
   const rows = [
     ...quiz.map((result) => ({
-      id: result.id,
+      id: 'quiz-' + result.id,
       title: result.title,
       course: state.courses.find((c) => c.id === result.courseId)?.title,
       score: result.score + ' / ' + result.total,
-      status: 'Hoàn thành',
+      status: result.passed ? 'Đạt' : 'Chưa đạt',
     })),
-    ...state.submissions
-      .filter((s) => s.userId === state.session.userId)
-      .map((s) => ({
-        ...s,
-        course: state.courses.find((c) => c.id === s.courseId)?.title,
-        score: s.status === 'graded' ? s.score + ' / 10' : '—',
-        status: s.status === 'graded' ? 'Đã chấm' : 'Chờ chấm',
-      })),
+    ...state.submissions.map((s) => ({
+      id: 'sub-' + s.id,
+      title: s.title,
+      course: state.courses.find((c) => c.id === s.courseId)?.title,
+      score: s.status === 'graded' ? s.score + ' / 10' : '—',
+      status: s.status === 'graded' ? 'Đã chấm' : 'Chờ chấm',
+    })),
   ];
   return (
     <>
@@ -635,7 +793,11 @@ export function StudentProgress() {
             key: 'status',
             label: 'Trạng thái',
             render: (row) => (
-              <Badge tone={row.status === 'Chờ chấm' ? 'warning' : 'success'}>{row.status}</Badge>
+              <Badge
+                tone={row.status === 'Chờ chấm' || row.status === 'Chưa đạt' ? 'warning' : 'success'}
+              >
+                {row.status}
+              </Badge>
             ),
           },
         ]}

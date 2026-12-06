@@ -2551,3 +2551,55 @@ dialog::backdrop {
     scroll-behavior: auto !important;
   }
 }
+
+/* ---------- Personalisation (advanced component) ---------- */
+.reason-list {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.score-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+}
+.score-bar {
+  display: grid;
+  grid-template-columns: 120px 1fr 44px;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.score-bar-track {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--page);
+  overflow: hidden;
+}
+.score-bar-fill {
+  height: 100%;
+  background: var(--primary);
+  border-radius: 4px;
+}
+.score-bar-fill.baseline {
+  background: var(--muted);
+}
+.path-next {
+  border: 2px solid var(--primary);
+}
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.eval-table td,
+.eval-table th {
+  white-space: nowrap;
+}
+.eval-highlight {
+  font-weight: 600;
+  color: var(--primary);
+}

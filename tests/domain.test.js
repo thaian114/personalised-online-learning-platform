@@ -14,9 +14,10 @@ import {
 
 test('prerequisites stay locked until the entire prerequisite is complete', () => {
   const course = initialCourses.find((c) => c.id === 'reading');
-  const partial = { foundations: Array.from({ length: 11 }, (_, i) => i + 1) };
+  const total = initialCourses.find((c) => c.id === 'foundations').lessons;
+  const partial = { foundations: Array.from({ length: total - 1 }, (_, i) => i + 1) };
   assert.equal(canEnroll(course, initialCourses, partial), false);
-  const finished = { foundations: Array.from({ length: 12 }, (_, i) => i + 1) };
+  const finished = { foundations: Array.from({ length: total }, (_, i) => i + 1) };
   assert.equal(canEnroll(course, initialCourses, finished), true);
   assert.equal(canEnroll({ ...course, status: 'hidden' }, initialCourses, finished), false);
   assert.equal(canEnroll({ ...course, prerequisite: 'missing' }, initialCourses, finished), false);

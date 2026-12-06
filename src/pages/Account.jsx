@@ -12,59 +12,68 @@ import {
   Field,
   Heading,
   Icon,
-  Modal,
   Notice,
   SoundToggle,
 } from '../components';
-import { goals, notificationsFor, roleHome, roles, sessionFor } from '../data';
+import { goals, notificationsFor, roleHome, roles } from '../data';
+import { notificationsApi, profileApi } from '../api';
 import { useFormError, useStore } from '../store';
 import { FormError } from '../feedback';
 
-// TODO(API_AUTH): Thay kiểm tra Demo@123/sessionFor bằng login/register và phiên do BE trả về.
-// Dọn cả startDemo(), nút tài khoản mẫu và logout trong Profile khi chuyển sang dữ liệu thật.
+// Login / register / demo login all go through the backend; the token is stored by the Store.
 export function Auth({ register = false }) {
-  const { state, update, startDemo, notify } = useStore();
+  const { login, register: registerAccount, demoLogin, notify } = useStore();
   const navigate = useNavigate();
   const [form, setForm] = useState({ name: '', email: '', password: '', confirm: '' });
   const [error, setError] = useFormError();
+  const [pending, setPending] = useState(false);
   const set = (key) => (event) => setForm({ ...form, [key]: event.target.value });
+  async function run(action, after) {
+    if (pending) return;
+    setPending(true);
+    setError('');
+    try {
+      const session = await action();
+      after(session);
+    } catch (err) {
+      setError(err.message || 'Không thể đăng nhập.');
+    } finally {
+      setPending(false);
+    }
+  }
   function demo(role) {
-    const actual = startDemo(role);
-    if (actual) navigate(roleHome[actual]);
+    run(
+      () => demoLogin(role),
+      (session) => navigate(roleHome[session.role]),
+    );
   }
   function submit(event) {
     event.preventDefault();
-    setError('');
     if (register) {
       if (!form.name.trim()) return setError('Vui lòng nhập họ và tên.');
       if (form.password.length < 8) return setError('Mật khẩu cần ít nhất 8 ký tự.');
       if (form.password !== form.confirm) return setError('Mật khẩu nhập lại chưa khớp.');
-      if (state.users.some((user) => user.email.toLowerCase() === form.email.trim().toLowerCase()))
-        return setError('Email này đã tồn tại trong dữ liệu mẫu.');
-      const user = {
-        id: crypto.randomUUID(),
-        name: form.name.trim(),
-        email: form.email.trim().toLowerCase(),
-        role: 'student',
-        active: true,
-      };
-      // ponytail: frontend demo only; a backend must replace this session before real authentication.
-      update((previous) => ({
-        users: [...previous.users, user],
-        ...sessionFor(previous, user),
-      }));
-      navigate('/onboarding/goal');
-      notify('Hồ sơ dùng thử đã được tạo. Hãy chọn mục tiêu của bạn.');
-    } else {
-      const user = state.users.find(
-        (user) => user.email.toLowerCase() === form.email.trim().toLowerCase(),
+      run(
+        () =>
+          registerAccount({
+            name: form.name.trim(),
+            email: form.email.trim().toLowerCase(),
+            password: form.password,
+            confirm: form.confirm,
+          }),
+        () => {
+          navigate('/onboarding/goal');
+          notify('Tạo tài khoản thành công. Hãy chọn mục tiêu của bạn.');
+        },
       );
-      if (!user || form.password !== 'Demo@123')
-        return setError('Dùng email tài khoản mẫu và mật khẩu Demo@123.');
-      if (!user.active) return setError('Tài khoản này đang tạm khóa.');
-      update((previous) => sessionFor(previous, user));
-      navigate(roleHome[user.role]);
-      notify('Đăng nhập thành công. Chào mừng bạn trở lại!');
+    } else {
+      run(
+        () => login(form.email.trim().toLowerCase(), form.password),
+        (session) => {
+          navigate(roleHome[session.role]);
+          notify('Đăng nhập thành công. Chào mừng bạn trở lại!');
+        },
+      );
     }
   }
   return (
@@ -137,7 +146,7 @@ export function Auth({ register = false }) {
               onChange={set('password')}
               help={
                 register
-                  ? 'Bản dùng thử không lưu mật khẩu.'
+                  ? 'Ít nhất 8 ký tự. Mật khẩu được băm (scrypt) trước khi lưu.'
                   : 'Tài khoản mẫu: minhanh@example.com · Demo@123'
               }
             />
@@ -152,8 +161,8 @@ export function Auth({ register = false }) {
               />
             )}
             <FormError error={error} />
-            <Button type="submit" className="full">
-              {register ? 'Tạo hồ sơ dùng thử' : 'Đăng nhập'}
+            <Button type="submit" className="full" disabled={pending}>
+              {pending ? 'Đang xử lý…' : register ? 'Tạo tài khoản' : 'Đăng nhập'}
             </Button>
           </form>
           <p className="small">
@@ -167,12 +176,20 @@ export function Auth({ register = false }) {
               <div className="divider-label">Khám phá với tài khoản mẫu</div>
               <div className="demo-buttons">
                 {Object.entries(roles).map(([role, label]) => (
-                  <Button key={role} variant="secondary" onClick={() => demo(role)}>
+                  <Button
+                    key={role}
+                    variant="secondary"
+                    disabled={pending}
+                    onClick={() => demo(role)}
+                  >
                     {label}
                   </Button>
                 ))}
               </div>
-              <small>Thay đổi được lưu trên trình duyệt của bạn.</small>
+              <small>
+                Học viên mẫu khác (cùng mật khẩu Demo@123): hoangnam@example.com,
+                lanpham@example.com.
+              </small>
             </div>
           )}
         </Card>
@@ -181,37 +198,35 @@ export function Auth({ register = false }) {
   );
 }
 
-// TODO(API_PROFILE): save() hiện sửa profile/session/users trong local state.
-// PATCH hồ sơ, dùng dữ liệu BE trả về; chỉ notify success sau khi server đã lưu.
 export function Profile() {
-  const { state, update, notify, resetDemo } = useStore();
+  const { state, update, notify, logout } = useStore();
   const navigate = useNavigate();
   const student = state.session.role === 'student';
   const [name, setName] = useState(student ? state.profile.name : state.session.name);
   const [email, setEmail] = useState(student ? state.profile.email : state.session.email);
   const [dailyMinutes, setDailyMinutes] = useState(state.profile.dailyMinutes);
-  const [resetOpen, setResetOpen] = useState(false);
-  function save(event) {
+  const [pending, setPending] = useState(false);
+  async function save(event) {
     event.preventDefault();
-    if (!name.trim()) return;
-    if (
-      state.users.some(
-        (user) =>
-          user.id !== state.session.userId &&
-          user.email.toLowerCase() === email.trim().toLowerCase(),
-      )
-    )
-      return notify('Email đã được một hồ sơ khác sử dụng.', 'danger');
-    update((previous) => ({
-      session: { ...previous.session, name: name.trim(), email },
-      profile: student
-        ? { ...previous.profile, name: name.trim(), email, dailyMinutes: Number(dailyMinutes) }
-        : previous.profile,
-      users: previous.users.map((user) =>
-        user.id === previous.session.userId ? { ...user, name: name.trim(), email } : user,
-      ),
-    }));
-    notify('Đã lưu thông tin cá nhân.');
+    if (!name.trim() || pending) return;
+    setPending(true);
+    try {
+      const result = await profileApi.update({
+        name: name.trim(),
+        email: email.trim().toLowerCase(),
+        ...(student ? { dailyMinutes: Number(dailyMinutes) } : {}),
+      });
+      const profile = result?.profile || result;
+      update((previous) => ({
+        session: { ...previous.session, name: profile.name, email: profile.email },
+        profile: { ...previous.profile, ...profile },
+      }));
+      notify('Đã lưu thông tin cá nhân.');
+    } catch (error) {
+      notify(error.message, 'danger');
+    } finally {
+      setPending(false);
+    }
   }
   return (
     <>
@@ -254,7 +269,9 @@ export function Profile() {
                 ))}
               </Field>
             )}
-            <Button type="submit">Lưu thay đổi</Button>
+            <Button type="submit" disabled={pending}>
+              Lưu thay đổi
+            </Button>
           </form>
         </Card>
         <div className="stack">
@@ -263,7 +280,10 @@ export function Profile() {
               <Icon name="route" />
               <h2>Mục tiêu học tập</h2>
               <h3>{state.profile.goal}</h3>
-              <p>Mục tiêu này được dùng để đề xuất lộ trình học của bạn.</p>
+              <p>
+                Trình độ hiện tại: <strong>{state.profile.level || 'A1'}</strong>. Mục tiêu và
+                trình độ được dùng để đề xuất lộ trình học của bạn.
+              </p>
               <Button to="/onboarding/goal" variant="secondary">
                 Cập nhật mục tiêu
               </Button>
@@ -300,55 +320,35 @@ export function Profile() {
             <Button
               variant="ghost"
               onClick={() => {
-                update({ session: null });
+                logout();
                 navigate('/login');
               }}
             >
-              Đăng xuất / Đổi tài khoản mẫu
+              Đăng xuất
             </Button>
           </Card>
-          <Button variant="ghost" onClick={() => setResetOpen(true)}>
-            Khôi phục dữ liệu mẫu
-          </Button>
         </div>
       </div>
-      <Modal open={resetOpen} title="Khôi phục dữ liệu mẫu?" onClose={() => setResetOpen(false)}>
-        <p>
-          Các thay đổi, bài làm và hồ sơ dùng thử trên trình duyệt này sẽ được xóa. Dữ liệu mẫu ban
-          đầu sẽ được khôi phục.
-        </p>
-        <div className="actions">
-          <Button variant="secondary" onClick={() => setResetOpen(false)}>
-            Giữ lại
-          </Button>
-          <Button
-            variant="danger"
-            onClick={() => {
-              resetDemo();
-              navigate('/login');
-            }}
-          >
-            Khôi phục
-          </Button>
-        </div>
-      </Modal>
     </>
   );
 }
 
-// TODO(API_NOTIFICATIONS): GET danh sách của người đang đăng nhập + PATCH trạng thái đã đọc.
-// Thông báo chấm bài/trả lời thảo luận phải được BE tạo, không còn thêm trực tiếp ở page khác.
 export function Notifications() {
-  const { state, update } = useStore();
+  const { state, refresh, notify } = useStore();
   const navigate = useNavigate();
   const notifications = notificationsFor(state);
-  function open(item) {
-    update((previous) => ({
-      notifications: previous.notifications.map((n) =>
-        n.id === item.id ? { ...n, read: true } : n,
-      ),
-    }));
-    navigate(item.to);
+  async function open(item) {
+    if (!item.read) await notificationsApi.read(item.id).catch(() => null);
+    void refresh('notifications');
+    navigate(item.to || '/');
+  }
+  async function readAll() {
+    try {
+      await notificationsApi.readAll();
+      await refresh('notifications');
+    } catch (error) {
+      notify(error.message, 'danger');
+    }
   }
   return (
     <>
@@ -356,16 +356,7 @@ export function Notifications() {
         title="Thông báo"
         description="Cập nhật bài học, bài tập và phản hồi mới."
         actions={
-          <Button
-            variant="secondary"
-            onClick={() =>
-              update((previous) => ({
-                notifications: previous.notifications.map((n) =>
-                  n.userId === previous.session.userId ? { ...n, read: true } : n,
-                ),
-              }))
-            }
-          >
+          <Button variant="secondary" onClick={readAll}>
             Đánh dấu tất cả đã đọc
           </Button>
         }
@@ -400,11 +391,25 @@ export function Notifications() {
   );
 }
 
-// TODO(API_PROFILE): Lưu goal vào hồ sơ BE trước khi sang placement; làm mới gợi ý/lộ trình.
+// The goal is saved on the server; recommendations and the learning path are recomputed from it.
 export function Goals() {
-  const { state, update } = useStore();
+  const { state, update, notify } = useStore();
   const [goal, setGoal] = useState(state.profile.goal);
+  const [pending, setPending] = useState(false);
   const navigate = useNavigate();
+  async function save(next) {
+    if (pending) return;
+    setPending(true);
+    try {
+      await profileApi.setGoal(goal);
+      update((previous) => ({ profile: { ...previous.profile, goal } }));
+      navigate(next);
+    } catch (error) {
+      notify(error.message, 'danger');
+    } finally {
+      setPending(false);
+    }
+  }
   return (
     <>
       <Badge>BƯỚC 1 / 3</Badge>
@@ -431,15 +436,17 @@ export function Goals() {
         <Notice title="Học theo mục tiêu của bạn" icon="route">
           Kết quả kiểm tra đầu vào giúp sắp xếp thứ tự học phù hợp.
         </Notice>
-        <Button
-          onClick={() => {
-            update({ profile: { ...state.profile, goal } });
-            navigate('/placement');
-          }}
-        >
-          Lưu và tiếp tục
-          <Icon name="arrow-right" />
-        </Button>
+        <div className="actions">
+          <Button disabled={pending} onClick={() => save('/placement')}>
+            Lưu và làm kiểm tra đầu vào
+            <Icon name="arrow-right" />
+          </Button>
+          {state.placement && (
+            <Button variant="secondary" disabled={pending} onClick={() => save('/path')}>
+              Lưu và xem lộ trình mới
+            </Button>
+          )}
+        </div>
       </Card>
     </>
   );
@@ -458,8 +465,8 @@ export function PlacementIntro() {
         <Icon name="clipboard-list" />
         <h2>Khám phá điểm mạnh của bạn</h2>
         {[
-          ['20', 'câu hỏi', 'Ngữ pháp, từ vựng và đọc hiểu'],
-          ['15', 'phút dự kiến', 'Chọn thời điểm bạn có thể tập trung'],
+          ['20', 'câu hỏi', 'Ngữ pháp, từ vựng, đọc hiểu và viết'],
+          ['4', 'mức A1 → B2', 'Mỗi mức 5 câu; đạt mức khi đúng ít nhất 3/5'],
           ['01', 'lộ trình riêng', 'Dựa trên mục tiêu và kết quả của bạn'],
         ].map(([number, title, body]) => (
           <div className="intro-step" key={number}>

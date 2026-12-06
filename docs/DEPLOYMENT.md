@@ -1,63 +1,69 @@
-# Interim deployment and reproduction
+# Deployment and reproduction
 
-Contributor: Kieu Gia Bao (2410236). Scope: reproducible prototype; no new public backend has been provisioned by this change.
+## Architecture
 
-## Actual architecture and deviations
+One Node process (Express 5) serves:
 
-React/Vite builds to `dist/`. Express/Prisma serves the API on port 5000. The current Prisma provider is **SQLite**, not the PostgreSQL proposed in September. The frontend mainly stores demo state in localStorage; Vite proxies `/api` only during development. Setting an invented `VITE_API_URL` variable will not connect the application because the current frontend has no consumer for it.
+- `/api/*` — JSON API (Prisma + SQLite)
+- `/*` — the built React app from `dist/` with SPA fallback
+- uploaded files from `UPLOAD_DIR` through `/api/files/:id`
 
-The repository already contains `vercel.json` for SPA fallback and documents `https://luma-english-dath.vercel.app` as its frontend deployment. That URL does not prove that this branch is deployed or that the API is integrated. Record the actual deployment commit and accessible URL after the team publishes this branch.
+`scripts/start.mjs` (used by `npm start` and Docker) applies the schema with `prisma db push`,
+seeds demo data **only if the database has no users**, then starts the server.
 
-## Local reproduction (PowerShell)
+## Environment variables
 
-Prerequisites: Node 22.14+ and npm; Microsoft Edge for local browser tests. Commands start at the repository root.
+| Name | Required | Default | Notes |
+| --- | --- | --- | --- |
+| `JWT_SECRET` | **yes in production** | dev-only value | Long random string; server refuses to start in production without it |
+| `DATABASE_URL` | yes | `file:./dev.db` | Docker: `file:/data/luma.db` |
+| `UPLOAD_DIR` | no | `./uploads` | Docker: `/data/uploads` (on the volume) |
+| `PORT` | no | `5000` | |
+| `JWT_TTL_SECONDS` | no | 7 days | |
+| `CORS_ORIGIN` | no | off | Only for a frontend on another origin |
+| `FORCE_SEED` | no | `false` | `true` re-runs the seed on start (resets demo content) |
 
-```powershell
-npm ci
-Copy-Item .env.example .env
-$env:DATABASE_URL='file:./dev.db'
-# Create the database file before db push (required by Prisma 5 on this Windows host).
-node -e "require('node:fs').closeSync(require('node:fs').openSync('src/backend/prisma/dev.db','a'))"
-npm run prisma:generate
-npm run prisma:db:push
-npm run prisma:seed
-node --env-file=.env src/backend/server.js
+## Option 1 — Render (recommended for the demo)
+
+1. Push the repository to GitHub.
+2. Render → **New → Blueprint** → select the repo. `render.yaml` creates a Docker web service with a
+   generated `JWT_SECRET` and health check `/api/health`.
+3. Open the URL → log in with the demo accounts (see README).
+
+The free plan has no persistent disk: data is re-seeded after each deploy/restart. For the graded
+demo either keep it that way (always clean demo data) or attach a disk at `/data` on a paid plan.
+
+## Option 2 — any Docker host (Railway, Fly.io, VPS)
+
+```sh
+docker build -t luma-english .
+docker run -d -p 5000:5000 -e JWT_SECRET=$(openssl rand -hex 32) -v luma-data:/data luma-english
 ```
 
-Use a new demo database: seeding updates catalogue data and resets the shared question bank. Do not seed a database with real learner data. In a second terminal run `npm run dev` and open the URL printed by Vite. The API process health check is `http://127.0.0.1:5000/api/health`; this endpoint checks process liveness, not database readiness.
+Or locally: `JWT_SECRET=$(openssl rand -hex 32) docker compose up --build` → http://localhost:5000.
 
-Demo accounts: `minhanh@example.com` (student), `linhtran@example.com` (instructor), `admin@example.com` (admin). The demo password is `Demo@123`. These are synthetic accounts; never reuse real passwords.
+## Option 3 — frontend on Vercel, API elsewhere
 
-## Frontend release
+Build the frontend with `VITE_API_URL=https://<api-host>/api` and set `CORS_ORIGIN=https://<frontend-host>`
+on the API. `vercel.json` already provides the SPA rewrite. Option 1 is simpler (one URL, no CORS).
 
-1. Run `npm run test:integration`, `npm run test:e2e` and `npm run build`.
-2. Deploy this branch with the team's existing Vercel project. Framework preset: Vite; build: `npm run build`; output: `dist`.
-3. Verify `/login`, `/dashboard`, `/courses` and a direct reload of a nested route.
-4. Verify both `/materials/foundations-worksheet.html` and `/materials/everyday-worksheet.html` return worksheet HTML rather than the SPA.
-5. Record the preview URL and commit in the weekly Google Doc. Merge to main only after the team reviews the change and its preview.
+## Local development
 
-## Container prototype
-
-Docker/Compose must be installed separately on the local machine. Container build, database initialization, seed and HTTP health check were successfully verified on the GitHub-hosted Linux runner for implementation commit `ec4866a`: [CI evidence](https://github.com/thaian114/personalised-online-learning-platform/actions/runs/41055345233). Local Windows container execution is still untested because Docker is not installed here. The configuration publishes the API on loopback only. It does not serve the frontend; use Vite or the static frontend host separately.
-
-```powershell
-docker compose build
-docker compose run --rm api node -e "require('node:fs').closeSync(require('node:fs').openSync('/data/interim.db','a'))"
-docker compose run --rm api npm run prisma:db:push
-docker compose run --rm api npm run prisma:seed
-docker compose up -d
-docker compose ps
-Invoke-RestMethod http://127.0.0.1:5000/api/health
+```sh
+npm install
+cp .env.example .env
+npm run setup        # db push + seed
+npm run server:dev   # :5000
+npm run dev          # :5173, proxies /api to :5000
 ```
 
-The named volume retains the SQLite file. `docker compose down` stops the container without deleting this volume. Back up the database before schema or seed changes. Do not use `down -v` on data that must be retained.
+## Before the demo
 
-## Release blockers for an internet-facing backend
-
-The existing authentication middleware decodes Bearer payloads without verifying their signature and accepts `x-user-id`/`x-user-role`. This is a known prototype security defect: passing role tests with synthetic headers does not establish secure authentication. Existing legacy password fallbacks, unrestricted CORS and default token secrets also require backend-team review. Newly seeded passwords are hashed, but old plaintext rows are not migrated automatically.
-
-Before a public full-stack release: verify signed/expiring tokens, remove development identity headers, migrate legacy passwords, configure CORS/secrets, integrate frontend API state and durable uploads, choose PostgreSQL or document the approved SQLite deviation, and re-run security/E2E tests. Pino/Sentry in the proposal have not been integrated by this change.
+- `curl https://<host>/api/health` → `{"status":"ok","database":"ok"}`
+- Log in as each role; check `/evaluation` loads.
+- Record the deployed commit and URL in the weekly Google Doc.
 
 ## Rollback
 
-Redeploy the previous known-good frontend commit. Stop the local API with Ctrl+C or `docker compose down`. No destructive database migration is introduced by this branch; restore a database backup if a seed changed demo content unexpectedly.
+Redeploy the previous commit. Database changes are additive (`db push`); restore the `/data` volume
+backup if needed.

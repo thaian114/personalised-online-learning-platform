@@ -2,7 +2,7 @@
 // Handles quiz evaluation, placement test grading, and assignment submissions
 
 import prisma from '../../db/prisma.js';
-import { quizQuestions, placementQuestions, defaultAssignment } from '../../../data.js';
+import { quizQuestions, placementQuestions, placementLevel, defaultAssignment } from '../../../data.js';
 
 /**
  * Get quiz questions for a lesson
@@ -29,10 +29,7 @@ export async function getLessonQuiz(courseId, lessonId) {
   }
 
   // Fetch questions from DB or fallback to default bank
-  let questions = await prisma.question.findMany({
-    where: { type: 'lesson_quiz' },
-    orderBy: { orderIndex: 'asc' },
-  });
+  let questions = await loadLessonQuestions(courseId, numLessonId);
 
   if (questions.length === 0) {
     questions = quizQuestions;
@@ -54,6 +51,128 @@ export async function getLessonQuiz(courseId, lessonId) {
     totalQuestions: sanitized.length,
     questions: sanitized,
   };
+}
+
+/** Lesson-specific questions when the instructor authored them, otherwise the shared bank. */
+export async function loadLessonQuestions(courseId, lessonId) {
+  const own = await prisma.question.findMany({
+    where: { type: 'lesson_quiz', courseId, lessonId },
+    orderBy: { orderIndex: 'asc' },
+  });
+  if (own.length) return own;
+  return prisma.question.findMany({
+    where: { type: 'lesson_quiz', courseId: null },
+    orderBy: { orderIndex: 'asc' },
+  });
+}
+
+async function assertCourseOwner(courseId, user) {
+  const course = await prisma.course.findUnique({ where: { id: courseId } });
+  if (!course) {
+    const error = new Error('Không tìm thấy khóa học');
+    error.status = 404;
+    throw error;
+  }
+  if (user.role !== 'admin' && course.teacherId && course.teacherId !== user.id) {
+    const error = new Error('Bạn không phụ trách khóa học này');
+    error.status = 403;
+    throw error;
+  }
+  return course;
+}
+
+/** Instructor view: questions WITH answers for editing. */
+export async function getLessonQuestionsForEditing(courseId, lessonId, user) {
+  await assertCourseOwner(courseId, user);
+  const questions = await loadLessonQuestions(courseId, parseInt(lessonId, 10));
+  return questions.map((q) => ({
+    id: q.id,
+    prompt: q.prompt,
+    options: typeof q.options === 'string' ? JSON.parse(q.options) : q.options,
+    answer: q.answer,
+    explanation: q.explanation,
+  }));
+}
+
+/** Replace the quiz of one lesson. questions = [{ prompt, options[4], answer(0-based), explanation }] */
+export async function saveLessonQuestions(courseId, lessonId, questions, user) {
+  await assertCourseOwner(courseId, user);
+  const numLessonId = parseInt(lessonId, 10);
+  if (!Array.isArray(questions) || questions.length === 0 || questions.length > 50) {
+    const error = new Error('Cần từ 1 đến 50 câu hỏi');
+    error.status = 400;
+    throw error;
+  }
+  for (const [i, q] of questions.entries()) {
+    const options = Array.isArray(q.options) ? q.options.map((o) => String(o).trim()) : [];
+    if (!String(q.prompt || '').trim() || options.length < 2 || options.some((o) => !o)) {
+      const error = new Error(`Câu ${i + 1}: cần nội dung và ít nhất 2 lựa chọn không rỗng`);
+      error.status = 400;
+      throw error;
+    }
+    const answer = Number(q.answer);
+    if (!Number.isInteger(answer) || answer < 0 || answer >= options.length) {
+      const error = new Error(`Câu ${i + 1}: đáp án đúng không hợp lệ`);
+      error.status = 400;
+      throw error;
+    }
+  }
+  await prisma.$transaction([
+    prisma.question.deleteMany({ where: { type: 'lesson_quiz', courseId, lessonId: numLessonId } }),
+    ...questions.map((q, i) =>
+      prisma.question.create({
+        data: {
+          id: `${courseId}-${numLessonId}-${i + 1}`,
+          type: 'lesson_quiz',
+          courseId,
+          lessonId: numLessonId,
+          prompt: String(q.prompt).trim(),
+          options: JSON.stringify(q.options.map((o) => String(o).trim())),
+          answer: Number(q.answer),
+          explanation: String(q.explanation || '').trim(),
+          orderIndex: i + 1,
+        },
+      }),
+    ),
+  ]);
+  return getLessonQuestionsForEditing(courseId, numLessonId, user);
+}
+
+export async function getCourseAssignment(courseId) {
+  const assignment = await prisma.assignment.findFirst({ where: { courseId } });
+  return (
+    assignment || {
+      id: `asg-${courseId}`,
+      courseId,
+      title: defaultAssignment.title,
+      prompt: defaultAssignment.prompt,
+      due: new Date(defaultAssignment.due),
+    }
+  );
+}
+
+export async function saveCourseAssignment(courseId, data, user) {
+  await assertCourseOwner(courseId, user);
+  const title = String(data.title || '').trim();
+  const prompt = String(data.prompt || '').trim();
+  if (!title || !prompt) {
+    const error = new Error('Cần tiêu đề và yêu cầu bài tập');
+    error.status = 400;
+    throw error;
+  }
+  const due = data.due ? new Date(data.due) : null;
+  if (due && Number.isNaN(due.getTime())) {
+    const error = new Error('Hạn nộp không hợp lệ');
+    error.status = 400;
+    throw error;
+  }
+  const existing = await prisma.assignment.findFirst({ where: { courseId } });
+  if (existing) {
+    return prisma.assignment.update({ where: { id: existing.id }, data: { title, prompt, due } });
+  }
+  return prisma.assignment.create({
+    data: { id: `asg-${courseId}`, courseId, title, prompt, due },
+  });
 }
 
 /**
@@ -81,10 +200,7 @@ export async function submitLessonQuiz(userId, courseId, lessonId, answers = {})
   }
 
   // Load ground-truth questions with correct answers
-  let questions = await prisma.question.findMany({
-    where: { type: 'lesson_quiz' },
-    orderBy: { orderIndex: 'asc' },
-  });
+  let questions = await loadLessonQuestions(courseId, numLessonId);
 
   if (questions.length === 0) {
     questions = quizQuestions;
@@ -192,10 +308,12 @@ export async function getPlacementTest() {
 
   const sanitized = questions.map((q) => {
     const options = typeof q.options === 'string' ? JSON.parse(q.options) : q.options;
+    const meta = placementQuestions.find((item) => item.id === q.id);
     return {
       id: q.id,
       prompt: q.prompt,
       options,
+      band: meta?.band, // shown to the learner; not secret
     };
   });
 
@@ -226,6 +344,7 @@ export async function submitPlacementTest(userId, answers = {}) {
     if (isCorrect) correctCount++;
 
     const options = typeof q.options === 'string' ? JSON.parse(q.options) : q.options;
+    const meta = placementQuestions.find((item) => item.id === q.id);
     return {
       questionId: q.id,
       prompt: q.prompt,
@@ -234,6 +353,8 @@ export async function submitPlacementTest(userId, answers = {}) {
       correctAnswer: q.answer,
       isCorrect,
       explanation: q.explanation,
+      band: meta?.band,
+      skill: meta?.skill,
     };
   });
 
@@ -241,21 +362,9 @@ export async function submitPlacementTest(userId, answers = {}) {
   const percentage = Math.round((correctCount / totalQuestions) * 100);
   const score = Math.round((correctCount / totalQuestions) * 10 * 10) / 10;
 
-  // Level classification according to rubric:
-  // < 40% -> A1
-  // 40 - 60% -> A2
-  // 60 - 80% -> B1
-  // > 80% -> B2
-  let level = 'A1';
-  if (percentage > 80) {
-    level = 'B2';
-  } else if (percentage >= 60) {
-    level = 'B1';
-  } else if (percentage >= 40) {
-    level = 'A2';
-  } else {
-    level = 'A1';
-  }
+  // CEFR level by band: a band (5 questions) is passed with ≥3 correct; the level is the highest
+  // band reached with every lower band passed. A high total alone is not enough.
+  const { level, bands } = placementLevel(answers);
 
   // Save in PlacementResult table
   await prisma.placementResult.upsert({
@@ -291,6 +400,7 @@ export async function submitPlacementTest(userId, answers = {}) {
     correctCount,
     totalQuestions,
     level,
+    bands,
     details,
   };
 }
@@ -355,8 +465,18 @@ export async function submitAssignment(userId, user, courseId, assignmentId, dat
 /**
  * Get submissions for instructor grading
  */
-export async function getInstructorSubmissions(filters = {}) {
+export async function getMySubmissions(userId, courseId) {
+  return prisma.submission.findMany({
+    where: { userId, ...(courseId ? { courseId } : {}) },
+    orderBy: { submittedAt: 'desc' },
+  });
+}
+
+export async function getInstructorSubmissions(filters = {}, user = null) {
   const where = {};
+  if (user && user.role === 'instructor') {
+    where.course = { OR: [{ teacherId: user.id }, { teacherId: null }] };
+  }
   if (filters.courseId) where.courseId = filters.courseId;
   if (filters.status && filters.status !== 'all') where.status = filters.status;
 
@@ -386,11 +506,24 @@ export async function getInstructorSubmissions(filters = {}) {
  * Grade a student submission
  * Supports 'draft' (saving temporary grade) and 'published'/'graded'
  */
-export async function gradeSubmission(submissionId, { score, feedback, status = 'graded' }) {
-  const submission = await prisma.submission.findUnique({ where: { id: submissionId } });
+export async function gradeSubmission(submissionId, { score, feedback, status = 'graded' }, user = null) {
+  const submission = await prisma.submission.findUnique({
+    where: { id: submissionId },
+    include: { course: { select: { teacherId: true, title: true } } },
+  });
   if (!submission) {
     const error = new Error('Không tìm thấy bài nộp');
     error.status = 404;
+    throw error;
+  }
+  if (
+    user &&
+    user.role !== 'admin' &&
+    submission.course?.teacherId &&
+    submission.course.teacherId !== user.id
+  ) {
+    const error = new Error('Bạn không phụ trách khóa học của bài nộp này');
+    error.status = 403;
     throw error;
   }
 
@@ -421,7 +554,16 @@ export async function gradeSubmission(submissionId, { score, feedback, status = 
         gradedAt: new Date(),
       },
     });
+    await prisma.notification.create({
+      data: {
+        userId: submission.userId,
+        title: 'Bài nộp đã được chấm',
+        body: `${submission.title}: ${numScore}/10${feedback ? ' — ' + String(feedback).slice(0, 120) : ''}`,
+        to: `/assignments/${submission.courseId}`,
+      },
+    });
   }
 
-  return updated;
+  const { course, ...rest } = updated;
+  return rest;
 }

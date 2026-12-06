@@ -1,3 +1,5 @@
+import { libraryLessons } from './course-library.js';
+
 // Original English teaching material for the first interim demonstration.
 // Keys include the course id because lesson numbers repeat across courses.
 const question = (id, prompt, options, answer, explanation) => ({
@@ -251,6 +253,9 @@ export const interimLessons = {
   },
 };
 
+// Every lesson of every course: the interim package above + the full course library.
+export const allLessons = { ...interimLessons, ...libraryLessons };
+
 export function getLessonContent(courseId, lessonId) {
-  return interimLessons[`${courseId}:${lessonId}`] || null;
+  return allLessons[`${courseId}:${lessonId}`] || null;
 }

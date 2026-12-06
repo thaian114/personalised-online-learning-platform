@@ -2,6 +2,8 @@
 // Module 4: Personalised Learning Paths & Recommendations (DAG & Kahn's Algorithm)
 
 import prisma from '../../db/prisma.js';
+import { isPrerequisiteExempt, recommend } from './recommender.core.js';
+import { loadLearnerContext, loadPublishedCourses } from './recommendation.service.js';
 
 /**
  * Builds a Directed Acyclic Graph (DAG) and computes Topological Order
@@ -120,7 +122,7 @@ export async function getPersonalizedLearningPath(userId) {
   }
 
   const userLevel = (user?.level || 'A1').toUpperCase();
-  const userGoal = user?.goal || 'Giao tiếp';
+  const userGoal = user?.goal || 'Củng cố nền tảng';
 
   // 2. Fetch all published courses with lessons count and prerequisites
   const courses = await prisma.course.findMany({
@@ -200,9 +202,7 @@ export async function getPersonalizedLearningPath(userId) {
     const completed = totalLessons > 0 && completedCountForCourse >= totalLessons;
 
     const prereqCourse = c.prerequisiteId ? courseMap.get(c.prerequisiteId) : null;
-    const isExempt = c.prerequisiteId
-      ? userLevel === 'B2' || (userLevel === 'B1' && (!prereqCourse?.level || prereqCourse?.level === 'Cơ bản'))
-      : false;
+    const isExempt = c.prerequisiteId ? isPrerequisiteExempt(userLevel, prereqCourse) : false;
 
     let status = 'locked';
     let lockedBy = null;
@@ -256,6 +256,25 @@ export async function getPersonalizedLearningPath(userId) {
     }
   }
 
+  // Personalisation layer: attach the recommender's score/reasons to every node and pick the
+  // best next step among courses the learner can start now.
+  const scored = await loadPublishedCourses();
+  const { ctx } = await loadLearnerContext(userId, scored);
+  const ranking = recommend(scored, ctx, { limit: scored.length });
+  const scoreById = new Map(ranking.map((r, i) => [r.course.id, { ...r, rank: i + 1 }]));
+  let nextStep = null;
+  for (const node of nodes) {
+    const r = scoreById.get(node.id);
+    node.score = r?.score ?? null;
+    node.rank = r?.rank ?? null;
+    node.reasons = r?.reasons ?? [];
+    node.inGoalFocus = (r?.components.goal ?? 0) >= 0.8;
+    if (node.status === 'unlocked' && r && (!nextStep || r.score > nextStep.score)) {
+      nextStep = { id: node.id, title: node.title, score: r.score, reasons: r.reasons };
+    }
+  }
+  for (const node of nodes) node.isRecommendedNext = node.id === nextStep?.id;
+
   return {
     user: {
       id: userId || null,
@@ -263,6 +282,7 @@ export async function getPersonalizedLearningPath(userId) {
       level: userLevel,
       goal: userGoal,
     },
+    nextStep,
     nodes,
     edges,
     summary: {

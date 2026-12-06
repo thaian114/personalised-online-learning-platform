@@ -1,13 +1,14 @@
+# Full stack on http://localhost:5000 (API under /api, React app at /).
+#   JWT_SECRET=$(openssl rand -hex 32) docker compose up --build
 services:
-  api:
+  app:
     build: .
-    # Demo authentication is not suitable for an internet-facing service.
     ports:
       - '127.0.0.1:5000:5000'
     environment:
-      DATABASE_URL: file:/data/interim.db
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET (see .env.example)}
     volumes:
-      - interim-data:/data
+      - luma-data:/data
     healthcheck:
       test:
         [
@@ -20,4 +21,4 @@ services:
       timeout: 5s
       retries: 3
 volumes:
-  interim-data:
+  luma-data:

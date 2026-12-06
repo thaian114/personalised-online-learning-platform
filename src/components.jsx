@@ -316,7 +316,9 @@ export function CourseArt({ course, large = false }) {
     </div>
   );
 }
-export function CourseCard({ course, enrolled = false }) {
+// REUSE(UI_COMPONENTS): pass `reasons` (string[]) to show personalised "why" from the recommender;
+// `onOpen` runs before navigation (used to log recommendation clicks).
+export function CourseCard({ course, enrolled = false, reasons = null, onOpen }) {
   const { state } = useStore();
   const progress = progressOf(course, state.completed);
   const locked = !canEnroll(course, state.courses, state.completed, state);
@@ -344,12 +346,23 @@ export function CourseCard({ course, enrolled = false }) {
         ) : (
           <div className={'recommendation ' + (locked ? 'locked' : '')}>
             {locked && <Icon name="lock-keyhole" />}
-            <small>{course.reason}</small>
+            {reasons?.length ? (
+              <ul className="reason-list">
+                {reasons.slice(0, 2).map((text) => (
+                  <li key={text}>
+                    <small>{text}</small>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <small>{course.reason}</small>
+            )}
           </div>
         )}
         <Button
           variant={enrolled ? 'primary' : 'secondary'}
           to={enrolled ? '/learn/' + course.id + '/' + next : '/courses/' + course.id}
+          onClick={onOpen}
         >
           {enrolled
             ? progress === 100

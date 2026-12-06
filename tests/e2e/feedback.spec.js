@@ -40,13 +40,14 @@ test('feedback animates, plays distinct cues and respects mute and reduced motio
   await page.getByLabel('Địa chỉ email', { exact: true }).fill('minhanh@example.com');
   await page.getByLabel('Mật khẩu', { exact: true }).fill('wrong-password');
   await login.click();
-  await expect(page.getByRole('alert')).toContainText('Dùng email tài khoản mẫu');
+  await expect(page.getByRole('alert')).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.feedbackNotes.length)).toBe(2);
   const errorNotes = await page.evaluate(() => window.feedbackNotes);
   expect(errorNotes[0].frequency).toBeGreaterThan(errorNotes[1].frequency);
   expect(errorNotes.every((note) => note.state === 'running')).toBe(true);
 
   await page.getByRole('button', { name: 'Học viên', exact: true }).click();
+  await expect(page).toHaveURL(/dashboard/);
   await page.goto('/profile');
   const save = page.getByRole('button', { name: 'Lưu thay đổi', exact: true });
   await save.click();

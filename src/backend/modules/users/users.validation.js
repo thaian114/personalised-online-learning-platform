@@ -4,7 +4,7 @@ export const VALID_ROLES = ['student', 'instructor', 'admin'];
 
 export const VALID_GOALS = [
   'Củng cố nền tảng',
-  'Giao tiếp hằng ngày',
+  'Mở rộng vốn từ và đọc hiểu',
   'Học tập và công việc',
   'Chuẩn bị thi cử',
 ];
