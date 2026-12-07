@@ -2573,6 +2573,18 @@ dialog::backdrop {
   gap: 8px;
   font-size: 12px;
 }
+.score-bar-wide {
+  grid-template-columns: 260px 1fr 56px;
+}
+/* Phones: the 260px label column plus the value column no longer fit in 375px. */
+@media (max-width: 700px) {
+  .score-bar-wide {
+    grid-template-columns: minmax(0, 1.4fr) minmax(48px, 1fr) 48px;
+  }
+  .score-bar-wide > span:first-child {
+    overflow-wrap: anywhere;
+  }
+}
 .score-bar-track {
   height: 8px;
   border-radius: 4px;
@@ -2580,6 +2592,8 @@ dialog::backdrop {
   overflow: hidden;
 }
 .score-bar-fill {
+  /* Rendered as <span>: without display:block the width/height are ignored and no bar shows. */
+  display: block;
   height: 100%;
   background: var(--primary);
   border-radius: 4px;
