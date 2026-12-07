@@ -22,6 +22,10 @@ seeds demo data **only if the database has no users**, then starts the server.
 | `JWT_TTL_SECONDS` | no | 7 days | |
 | `CORS_ORIGIN` | no | off | Only for a frontend on another origin |
 | `FORCE_SEED` | no | `false` | `true` re-runs the seed on start (resets demo content) |
+| `LOG_LEVEL` | no | `info` | Pino log level; see `docs/OBSERVABILITY.md` |
+| `SENTRY_DSN` | no | off | Backend error tracking; empty disables Sentry |
+| `METRICS_TOKEN` | no | off | When set, `GET /api/metrics` requires `x-metrics-token` |
+| `VITE_SENTRY_DSN` | no | off | Build-time; frontend error tracking |
 
 ## Option 1 — Render (recommended for the demo)
 
