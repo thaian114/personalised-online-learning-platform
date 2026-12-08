@@ -7,6 +7,10 @@ services:
       - '127.0.0.1:5000:5000'
     environment:
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET (see .env.example)}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-trial}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
     volumes:
       - luma-data:/data
     healthcheck:

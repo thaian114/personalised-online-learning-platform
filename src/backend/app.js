@@ -16,11 +16,18 @@ import pathRouter from './modules/path/path.controller.js';
 import interactionRouter from './modules/interaction/interaction.controller.js';
 import filesRouter from './modules/files/files.controller.js';
 import prisma from './db/prisma.js';
+import { requestLogger } from './observability/logger.js';
+import { metricsMiddleware, snapshot } from './observability/metrics.js';
+import { captureError, isSentryEnabled } from './observability/sentry.js';
 
 const app = express();
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
 app.disable('x-powered-by');
+
+// Observability first, so every API request (including rejected ones) is logged and measured.
+app.use(requestLogger);
+app.use(metricsMiddleware);
 
 // CORS is only needed when the frontend is served from another origin.
 // Set CORS_ORIGIN=https://your-frontend.example (comma-separated for several).
@@ -46,6 +53,15 @@ app.get(['/api/health', '/health'], async (req, res) => {
     timestamp: new Date().toISOString(),
     service: 'Luma English Platform Backend API',
   });
+});
+
+// Operational metrics. Set METRICS_TOKEN to require the x-metrics-token header.
+app.get('/api/metrics', (req, res) => {
+  const token = process.env.METRICS_TOKEN;
+  if (token && req.get('x-metrics-token') !== token) {
+    return res.status(401).json({ success: false, message: 'Metrics token required' });
+  }
+  res.json({ ...snapshot(), errorTracking: isSentryEnabled() ? 'sentry' : 'disabled' });
 });
 
 const api = express.Router();
@@ -74,16 +90,24 @@ if (existsSync(join(dist, 'index.html'))) {
 }
 
 app.use((req, res) => {
-  res.status(404).json({ success: false, message: `Route ${req.method} ${req.originalUrl} không tồn tại` });
+  res
+    .status(404)
+    .json({ success: false, message: `Route ${req.method} ${req.originalUrl} không tồn tại` });
 });
 
 // Global Error Handler
 app.use((err, req, res, next) => {
   const status = err.status || 500;
-  const message = status >= 500 && process.env.NODE_ENV === 'production' ? 'Lỗi hệ thống' : err.message || 'Lỗi hệ thống';
+  const message =
+    status >= 500 && process.env.NODE_ENV === 'production'
+      ? 'Lỗi hệ thống'
+      : err.message || 'Lỗi hệ thống';
 
-  if (status >= 500 || process.env.NODE_ENV === 'development') {
-    console.error(`[Error] ${req.method} ${req.originalUrl} - ${status}:`, err.stack || err.message);
+  // Server faults: full stack on the request log line (pino-http reads res.err) and Sentry.
+  // Client errors (validation, 404) are already logged at warn level without a stack.
+  if (status >= 500) {
+    res.err = err;
+    captureError(err, req);
   }
 
   res.status(status).json({
