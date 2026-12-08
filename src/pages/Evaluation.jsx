@@ -66,7 +66,7 @@ export function Evaluation() {
               <h2>NDCG@3 theo phương pháp</h2>
               <div className="score-bars">
                 {data.results.map((r) => (
-                  <div className="score-bar" key={r.key} style={{ gridTemplateColumns: '260px 1fr 56px' }}>
+                  <div className="score-bar score-bar-wide" key={r.key}>
                     <span className={r.key === 'proposed' ? 'eval-highlight' : ''}>{r.name}</span>
                     <span className="score-bar-track">
                       <span

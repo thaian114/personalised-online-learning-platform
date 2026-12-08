@@ -51,16 +51,21 @@ test('new learner: register → goal → placement → personalised path, persis
   await expect(page.getByRole('button', { name: /Vì sao gợi ý khóa này/ }).first()).toBeVisible();
 });
 
+// allTextContents() does not wait, so first wait until the recommendations request has
+// finished and the cards are rendered (each card has its own "why" button).
+async function recommendedTitles(page) {
+  await page.goto('/dashboard');
+  await expect(page.getByRole('button', { name: /Vì sao gợi ý khóa này/ }).first()).toBeVisible();
+  return page.locator('.course-grid h3').allTextContents();
+}
+
 test('recommendations differ per learner profile and explain themselves', async ({ page }) => {
   await login(page, 'minhanh@example.com');
-  await page.goto('/dashboard');
-  const minh = await page.locator('.course-grid h3').allTextContents();
+  const minh = await recommendedTitles(page);
   expect(minh.length).toBeGreaterThan(0);
 
   await login(page, 'lanpham@example.com');
-  await page.goto('/dashboard');
-  await expect(page.locator('.course-grid h3').first()).toBeVisible();
-  const lan = await page.locator('.course-grid h3').allTextContents();
+  const lan = await recommendedTitles(page);
   expect(lan).not.toEqual(minh);
   expect(lan.join(' ')).toMatch(/IELTS|Academic|Exam/);
 
