@@ -1,105 +1,64 @@
-// Learning Path & Recommendation Controller (Routing & HTTP Handling)
-// Module 4: Personalised Learning Paths & Recommendations
-
+// Learning Path & Recommendation Controller (Advanced component — Direction 2)
 import { Router } from 'express';
+import { requireAuth, requireRole } from '../../middleware/auth.js';
 import { getPersonalizedLearningPath } from './path.service.js';
 import {
+  getOnlineMetrics,
   getPersonalizedRecommendations,
+  logRecommendationEvent,
   runRecommendationBenchmark,
 } from './recommendation.service.js';
-import prisma from '../../db/prisma.js';
 
 const router = Router();
 
-/**
- * GET /api/path/me OR /path/me
- * Returns personalized DAG learning path in Topological Order
- */
-router.get(['/path/me', '/api/path/me'], async (req, res, next) => {
+// GET /api/path/me — prerequisite DAG in topological order, node status and personal ranking
+router.get('/path/me', requireAuth, async (req, res, next) => {
   try {
-    const userId = req.user?.id || req.headers['x-user-id'] || null;
-    const pathData = await getPersonalizedLearningPath(userId);
+    res.json({ success: true, data: await getPersonalizedLearningPath(req.user.id) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// GET /api/recommendations?limit=4&log=1 — Top-K courses with score breakdown and reasons
+router.get('/recommendations', requireAuth, async (req, res, next) => {
+  try {
+    const limit = Math.min(20, Math.max(1, parseInt(req.query.limit, 10) || 4));
+    const log = req.query.log === '1' && req.user.role === 'student';
     res.json({
       success: true,
-      data: pathData,
+      data: await getPersonalizedRecommendations(req.user.id, { limit, log }),
     });
   } catch (error) {
     next(error);
   }
 });
 
-/**
- * GET /api/recommendations OR /recommendations
- * Returns Top-K personalized course recommendations with explainable reasons
- * Query params: ?limit=4
- */
-router.get(['/recommendations', '/api/recommendations'], async (req, res, next) => {
+// POST /api/recommendations/events { courseId, event: click|enroll, rank, score }
+router.post('/recommendations/events', requireAuth, async (req, res, next) => {
   try {
-    const userId = req.user?.id || req.headers['x-user-id'] || null;
-    const limit = parseInt(req.query.limit, 10) || 4;
-    const recommendationsData = await getPersonalizedRecommendations(userId, { limit });
-    res.json({
-      success: true,
-      data: recommendationsData,
-    });
+    const event = await logRecommendationEvent(req.user.id, req.body || {});
+    res.status(201).json({ success: true, data: { id: event.id } });
   } catch (error) {
     next(error);
   }
 });
 
-/**
- * GET /api/recommendations/benchmark OR /recommendations/benchmark
- * Compares proposed Multi-factor Scoring vs Most Popular Baseline
- * Meets Section 5.2 Rubric Requirement
- */
-router.get(
-  ['/recommendations/benchmark', '/api/recommendations/benchmark'],
-  async (req, res, next) => {
-    try {
-      const benchmarkData = await runRecommendationBenchmark();
-      res.json({
-        success: true,
-        data: benchmarkData,
-      });
-    } catch (error) {
-      next(error);
-    }
-  },
-);
-
-/**
- * PUT /api/me/goal OR /me/goal
- * Updates user learning goal (e.g. 'Củng cố nền tảng', 'Giao tiếp hằng ngày', 'Học tập và công việc', 'Chuẩn bị thi cử')
- */
-router.put(['/me/goal', '/api/me/goal'], async (req, res, next) => {
+// GET /api/recommendations/benchmark — offline evaluation vs baselines + online metrics
+router.get('/recommendations/benchmark', requireAuth, async (req, res, next) => {
   try {
-    const userId = req.user?.id || req.headers['x-user-id'];
-    if (!userId) {
-      return res.status(401).json({
-        success: false,
-        message: 'Bạn cần đăng nhập để cập nhật mục tiêu học tập',
-      });
-    }
+    const learners = Math.min(2000, Math.max(50, parseInt(req.query.learners, 10) || 500));
+    const seed = parseInt(req.query.seed, 10) || 2026;
+    res.json({ success: true, data: await runRecommendationBenchmark({ learners, seed }) });
+  } catch (error) {
+    next(error);
+  }
+});
 
-    const { goal } = req.body;
-    if (!goal || typeof goal !== 'string' || !goal.trim()) {
-      return res.status(400).json({
-        success: false,
-        message: 'Mục tiêu học tập không được để trống',
-      });
-    }
-
-    const updatedUser = await prisma.user.update({
-      where: { id: userId },
-      data: { goal: goal.trim() },
-      select: { id: true, name: true, email: true, level: true, goal: true },
-    });
-
-    res.json({
-      success: true,
-      message: 'Đã cập nhật mục tiêu học tập thành công',
-      data: updatedUser,
-    });
+// GET /api/admin/recommendations/online — CTR / conversion from logged events
+router.get('/admin/recommendations/online', requireRole('admin'), async (req, res, next) => {
+  try {
+    res.json({ success: true, data: await getOnlineMetrics() });
   } catch (error) {
     next(error);
   }

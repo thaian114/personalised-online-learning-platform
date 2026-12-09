@@ -15,6 +15,7 @@ import {
   updateUserByAdmin,
 } from './users.service.js';
 import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { writeAudit } from '../../lib/audit.js';
 
 const router = Router();
 
@@ -252,6 +253,7 @@ router.get('/admin/users/:id', requireAuth, requireRole('admin'), async (req, re
 async function handleAdminUpdateUser(req, res, next) {
   try {
     const result = await updateUserByAdmin(req.params.id, req.body, req.user);
+    await writeAudit(req.user, result.audit.action, result.audit.target);
     res.json({
       success: true,
       message: 'Đã cập nhật tài khoản.',

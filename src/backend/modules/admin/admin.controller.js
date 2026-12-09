@@ -3,6 +3,7 @@
 
 import { Router } from 'express';
 import { requireRole } from '../../middleware/auth.js';
+import { writeAudit } from '../../lib/audit.js';
 import {
   getAdminCourseStatistics,
   updateCourseStatusByAdmin,
@@ -67,6 +68,8 @@ router.put('/admin/courses/:id/status', async (req, res, next) => {
     const { id } = req.params;
     const { status } = req.body;
     const result = await updateCourseStatusByAdmin(id, status);
+    const label = { published: 'Hiện khóa học', hidden: 'Ẩn khóa học', draft: 'Chuyển khóa học về nháp' }[status];
+    await writeAudit(req.user, label, result.course.title);
     res.json(result);
   } catch (error) {
     next(error);

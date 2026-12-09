@@ -761,6 +761,24 @@ progress::-moz-progress-bar {
   background: none;
   color: var(--ink);
 }
+.global-search-button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.global-search-button:hover,
+.global-search-button:focus-visible {
+  color: var(--primary);
+  background: var(--primary-soft);
+}
 .notification-link {
   position: relative;
 }
@@ -2550,4 +2568,70 @@ dialog::backdrop {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* ---------- Personalisation (advanced component) ---------- */
+.reason-list {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.score-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+}
+.score-bar {
+  display: grid;
+  grid-template-columns: 120px 1fr 44px;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.score-bar-wide {
+  grid-template-columns: 260px 1fr 56px;
+}
+/* Phones: the 260px label column plus the value column no longer fit in 375px. */
+@media (max-width: 700px) {
+  .score-bar-wide {
+    grid-template-columns: minmax(0, 1.4fr) minmax(48px, 1fr) 48px;
+  }
+  .score-bar-wide > span:first-child {
+    overflow-wrap: anywhere;
+  }
+}
+.score-bar-track {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--page);
+  overflow: hidden;
+}
+.score-bar-fill {
+  /* Rendered as <span>: without display:block the width/height are ignored and no bar shows. */
+  display: block;
+  height: 100%;
+  background: var(--primary);
+  border-radius: 4px;
+}
+.score-bar-fill.baseline {
+  background: var(--muted);
+}
+.path-next {
+  border: 2px solid var(--primary);
+}
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.eval-table td,
+.eval-table th {
+  white-space: nowrap;
+}
+.eval-highlight {
+  font-weight: 600;
+  color: var(--primary);
 }

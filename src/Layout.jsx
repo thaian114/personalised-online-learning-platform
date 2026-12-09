@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Avatar, Badge, Brand, Button, Icon, IconButton, SoundToggle } from './components';
+import { Avatar, Brand, Button, Icon, IconButton, SoundToggle } from './components';
 import { notificationsFor, roleHome, roles } from './data';
 import { useStore } from './store';
 
@@ -17,6 +17,7 @@ const navigation = {
   instructor: [
     ['/instructor/courses', 'book-open', 'Khóa học của tôi'],
     ['/instructor/submissions', 'clipboard-list', 'Bài nộp cần chấm'],
+    ['/instructor/discussions', 'message-circle', 'Câu hỏi học viên'],
     ['/instructor/students', 'chart-column-increasing', 'Tiến độ học viên'],
   ],
   admin: [
@@ -25,6 +26,7 @@ const navigation = {
     ['/admin/courses', 'book-open', 'Khóa học'],
     ['/admin/reports', 'shield-check', 'Báo cáo nội dung'],
     ['/admin/logs', 'clipboard-list', 'Nhật ký hoạt động'],
+    ['/evaluation', 'chart-column-increasing', 'Đánh giá gợi ý'],
   ],
 };
 const spaces = {
@@ -33,10 +35,15 @@ const spaces = {
   admin: 'Quản trị nền tảng',
 };
 
-// TODO(API_AUTH): Guard chỉ điều hướng UI; nạp phiên BE trước khi redirect và để BE kiểm quyền
-// trên từng request/tài nguyên. Không dùng role trong localStorage làm quyền truy cập thật.
+// Guard only routes the UI; every API request is authorised again by the backend.
 export function Guard({ role }) {
-  const { state } = useStore();
+  const { state, booting } = useStore();
+  if (booting)
+    return (
+      <main className="error-page" aria-busy="true">
+        <p>Đang tải phiên đăng nhập…</p>
+      </main>
+    );
   if (!state.session) return <Navigate to="/login" replace />;
   if (role && role !== state.session.role)
     return <Navigate to={roleHome[state.session.role]} replace />;
@@ -133,18 +140,17 @@ export function Layout({ focus = false }) {
               </Button>
             ) : (
               <>
-                <Badge tone="neutral">Demo</Badge>
                 <form onSubmit={searchSubmit} className="global-search" role="search">
-                  <Icon name="search" />
+                  <button className="global-search-button" type="submit" aria-label="Tìm">
+                    <Icon name="search" />
+                  </button>
                   <input
+                    type="search"
                     aria-label="Tìm kiếm trên nền tảng"
                     placeholder="Tìm kiếm…"
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
                   />
-                  <button className="sr-only" type="submit">
-                    Tìm
-                  </button>
                 </form>
                 <div className="notification-link">
                   <IconButton
@@ -185,6 +191,7 @@ export function Layout({ focus = false }) {
 }
 
 export function HomeRedirect() {
-  const { state } = useStore();
+  const { state, booting } = useStore();
+  if (booting) return null;
   return <Navigate to={state.session ? roleHome[state.session.role] : '/login'} replace />;
 }

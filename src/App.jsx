@@ -2,6 +2,7 @@ import { Component } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { Guard, HomeRedirect, Layout } from './Layout';
 import { StoreProvider } from './store';
+import { reportError } from './monitoring';
 import { Button, Empty } from './components';
 import { Auth, Goals, Notifications, PlacementIntro, Profile } from './pages/Account';
 import {
@@ -18,22 +19,27 @@ import {
   CourseEditor,
   Grading,
   InstructorCourses,
+  InstructorDiscussions,
   InstructorStudents,
   LessonEditor,
   Submissions,
 } from './pages/Instructor';
 import { AdminCourses, AdminDashboard, AdminReports, AdminUsers, AuditLog } from './pages/Admin';
+import { Evaluation } from './pages/Evaluation';
 
 class ErrorBoundary extends Component {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
   }
+  componentDidCatch(error, info) {
+    reportError(error, info?.componentStack);
+  }
   render() {
     return this.state.failed ? (
       <main className="error-page">
         <h1>Trang chưa thể hiển thị</h1>
-        <p>Thử tải lại trang để tiếp tục. Dữ liệu đã lưu vẫn được giữ.</p>
+        <p>Thử tải lại trang để tiếp tục. Dữ liệu của bạn được lưu trên máy chủ.</p>
         <button className="button button-primary" onClick={() => window.location.reload()}>
           Tải lại trang
         </button>
@@ -59,6 +65,7 @@ export default function App() {
               <Route element={<Layout />}>
                 <Route path="/profile" element={<Profile />} />
                 <Route path="/notifications" element={<Notifications />} />
+                <Route path="/evaluation" element={<Evaluation />} />
               </Route>
             </Route>
             <Route element={<Guard role="student" />}>
@@ -92,6 +99,7 @@ export default function App() {
                 />
                 <Route path="/instructor/submissions" element={<Submissions />} />
                 <Route path="/instructor/submissions/:submissionId" element={<Grading />} />
+                <Route path="/instructor/discussions" element={<InstructorDiscussions />} />
                 <Route path="/instructor/students" element={<InstructorStudents />} />
               </Route>
             </Route>

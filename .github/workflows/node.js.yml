@@ -2,9 +2,9 @@ name: Test and Build
 
 on:
   push:
-    branches: [main, 'codex/**']
+    branches: [main, develop, 'codex/**', 'feat/**']
   pull_request:
-    branches: [main]
+    branches: [main, develop]
   workflow_dispatch:
 
 permissions:
@@ -28,8 +28,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run isolated domain, content and API tests
+      - name: Run isolated domain, recommender, security and API tests
         run: npm run test:integration
+
+      - name: Regenerate recommender evaluation report
+        run: npm run evaluate
 
       - name: Install browser
         run: npx playwright install --with-deps chromium
@@ -48,6 +51,7 @@ jobs:
           path: |
             playwright-report/
             test-results/
+            docs/evaluation/
           retention-days: 14
 
       - name: Upload deployable frontend
@@ -60,22 +64,23 @@ jobs:
   container-smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      JWT_SECRET: ci-only-secret-not-for-production
     steps:
       - uses: actions/checkout@v4
-      - name: Build local API container
+      - name: Build full-stack container
         run: docker compose build
-      - name: Initialize disposable demo database
-        run: |
-          docker compose run --rm api node -e "require('node:fs').closeSync(require('node:fs').openSync('/data/interim.db','a'))"
-          docker compose run --rm api npm run prisma:db:push
-          docker compose run --rm api npm run prisma:seed
-      - name: Check container process health
+      - name: Start (auto schema + seed) and wait for health
         run: |
           docker compose up -d --wait
           curl --fail http://127.0.0.1:5000/api/health
+          curl --fail http://127.0.0.1:5000/ | grep -q '<div id="root">'
+          curl --fail -X POST -H 'Content-Type: application/json' \
+            -d '{"email":"minhanh@example.com","password":"Demo@123"}' \
+            http://127.0.0.1:5000/api/auth/login | grep -q token
       - name: Collect container logs
         if: always()
         run: docker compose logs
       - name: Stop disposable CI environment
         if: always()
-        run: docker compose down
+        run: docker compose down -v

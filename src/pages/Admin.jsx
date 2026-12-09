@@ -15,14 +15,15 @@ import {
   SectionHeading,
 } from '../components';
 import { formatDate, normalizeSearch, roles } from '../data';
+import { staffApi } from '../api';
 import { useFormError, useStore } from '../store';
 import { CourseStatus } from './Instructor';
 
-// TODO(API_ADMIN): Cả module đang thao tác users/courses/reports/logs trong cache chung của demo.
-// Nối danh sách/số liệu và các lệnh đổi vai trò, khóa tài khoản, ẩn khóa; BE kiểm quyền từng lệnh.
+// Every admin action goes to the API; the backend checks the admin role and writes the audit log.
 export function AdminDashboard() {
   const { state } = useStore();
   const reports = state.reports.filter((r) => r.status === 'pending');
+  const overview = state.stats?.overview;
   return (
     <>
       <Heading
@@ -38,10 +39,29 @@ export function AdminDashboard() {
         <Metric
           label="Khóa học công khai"
           value={state.courses.filter((c) => c.status === 'published').length}
-          note="Trên nền tảng dùng thử"
+          note={'Trên tổng ' + state.courses.length + ' khóa học'}
         />
         <Metric label="Báo cáo chờ xử lý" value={reports.length} note="Cần kiểm tra nội dung" />
       </div>
+      {overview && (
+        <div className="metrics">
+          <Metric
+            label="Lượt đăng ký"
+            value={overview.enrollments.total}
+            note={'Tỷ lệ hoàn thành ' + overview.enrollments.completionRate + '%'}
+          />
+          <Metric
+            label="Tiến độ trung bình"
+            value={overview.enrollments.averageProgress + '%'}
+            note="Trên tất cả lượt đăng ký"
+          />
+          <Metric
+            label="Tỷ lệ đạt quiz"
+            value={overview.learningOutcomes.quizPassRate + '%'}
+            note={overview.learningOutcomes.totalQuizAttempts + ' lượt làm quiz'}
+          />
+        </div>
+      )}
       <SectionHeading title="Nội dung cần xem xét" to="/admin/reports" action="Xử lý báo cáo" />
       <DataTable
         rows={reports}
@@ -174,24 +194,30 @@ export function AdminUsers() {
   );
 }
 function UserForm({ user, onDone }) {
-  const { state, notify, logChange } = useStore();
+  const { state, notify, refresh } = useStore();
   const [role, setRole] = useState(user.role);
   const [active, setActive] = useState(user.active);
+  const [pending, setPending] = useState(false);
   const self = user.id === state.session.userId;
-  function save(event) {
+  async function save(event) {
     event.preventDefault();
+    if (pending) return;
     const users = state.users.map((item) =>
       item.id === user.id ? { ...item, role, active } : item,
     );
     if (!users.some((item) => item.role === 'admin' && item.active))
       return notify('Cần giữ ít nhất một quản trị viên hoạt động.', 'danger');
-    logChange(
-      'Cập nhật tài khoản',
-      user.name + ' · ' + roles[role] + ' · ' + (active ? 'Hoạt động' : 'Tạm khóa'),
-      { users },
-    );
-    notify('Đã cập nhật tài khoản.');
-    onDone();
+    setPending(true);
+    try {
+      await staffApi.updateUser(user.id, { role, active });
+      await refresh('users', 'logs');
+      notify('Đã cập nhật tài khoản.');
+      onDone();
+    } catch (error) {
+      notify(error.message, 'danger');
+    } finally {
+      setPending(false);
+    }
   }
   return (
     <form className="stack" onSubmit={save}>
@@ -229,7 +255,10 @@ function UserForm({ user, onDone }) {
           Tài khoản đang đăng nhập giữ vai trò và quyền truy cập hiện tại.
         </Notice>
       )}
-      <Button type="submit" disabled={self || (role === user.role && active === user.active)}>
+      <Button
+        type="submit"
+        disabled={pending || self || (role === user.role && active === user.active)}
+      >
         Lưu thay đổi
       </Button>
     </form>
@@ -237,7 +266,7 @@ function UserForm({ user, onDone }) {
 }
 
 export function AdminCourses() {
-  const { state, logChange, notify } = useStore();
+  const { state, notify, refresh } = useStore();
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
   const [selected, setSelected] = useState(null);
@@ -246,15 +275,18 @@ export function AdminCourses() {
       normalizeSearch(course.title + ' ' + course.teacher).includes(normalizeSearch(query)) &&
       (!status || course.status === status),
   );
-  function toggle() {
+  async function toggle() {
     const next = selected.status === 'published' ? 'hidden' : 'published';
-    logChange(next === 'hidden' ? 'Ẩn khóa học' : 'Hiển thị khóa học', selected.title, {
-      courses: state.courses.map((c) => (c.id === selected.id ? { ...c, status: next } : c)),
-    });
-    setSelected(null);
-    notify(
-      next === 'hidden' ? 'Đã ẩn khóa học khỏi danh sách học viên.' : 'Đã hiển thị lại khóa học.',
-    );
+    try {
+      await staffApi.setCourseStatus(selected.id, next);
+      await refresh('courses', 'logs', 'stats');
+      setSelected(null);
+      notify(
+        next === 'hidden' ? 'Đã ẩn khóa học khỏi danh sách học viên.' : 'Đã hiển thị lại khóa học.',
+      );
+    } catch (error) {
+      notify(error.message, 'danger');
+    }
   }
   return (
     <>
@@ -375,7 +407,7 @@ export function AdminReports() {
               >
                 <strong>{report.title}</strong>
                 <small>
-                  {report.id} · {formatDate(report.createdAt)}
+                  {report.reporter} · {formatDate(report.createdAt)}
                 </small>
                 <Badge tone={report.status === 'pending' ? 'warning' : 'success'}>
                   {report.status === 'pending'
@@ -399,27 +431,34 @@ export function AdminReports() {
     </>
   );
 }
-// TODO(API_ADMIN): BE lưu quyết định + ẩn nội dung + audit cùng thao tác; FE hiển thị kết quả trả về.
+// The backend stores the decision, hides the reported post and writes the audit log in one call.
 function ReportDetail({ report }) {
-  const { state, logChange, notify } = useStore();
+  const { notify, refresh } = useStore();
   const [note, setNote] = useState(report.note);
+  const [pending, setPending] = useState(false);
   const [error, setError] = useFormError();
-  function resolve(status) {
+  async function resolve(status) {
     if (!note.trim()) return setError('Nhập ghi chú để lưu lý do xử lý.');
+    if (pending) return;
     setError('');
-    logChange(status === 'resolved' ? 'Xử lý báo cáo' : 'Bỏ qua báo cáo', report.id, {
-      reports: state.reports.map((r) =>
-        r.id === report.id ? { ...r, status, note: note.trim() } : r,
-      ),
-      discussions: state.discussions.map((item) =>
-        status === 'resolved' && report.postId === item.id ? { ...item, hidden: true } : item,
-      ),
-    });
-    notify(
-      status === 'resolved'
-        ? 'Đã xử lý báo cáo và ẩn bình luận liên quan (nếu có).'
-        : 'Đã lưu quyết định bỏ qua báo cáo.',
-    );
+    setPending(true);
+    try {
+      await staffApi.resolveReport(report.id, {
+        status,
+        note: note.trim(),
+        hidePost: status === 'resolved' && Boolean(report.postId),
+      });
+      await refresh('reports', 'logs');
+      notify(
+        status === 'resolved'
+          ? 'Đã xử lý báo cáo và ẩn bình luận liên quan (nếu có).'
+          : 'Đã lưu quyết định bỏ qua báo cáo.',
+      );
+    } catch (err) {
+      notify(err.message, 'danger');
+    } finally {
+      setPending(false);
+    }
   }
   return (
     <Card>
@@ -447,12 +486,10 @@ function ReportDetail({ report }) {
       />
       {report.status === 'pending' ? (
         <div className="actions">
-          <Button variant="danger" onClick={() => resolve('resolved')}>
-            {report.postId || report.title.includes('Quảng cáo')
-              ? 'Ẩn nội dung và xử lý'
-              : 'Đánh dấu đã xử lý'}
+          <Button variant="danger" disabled={pending} onClick={() => resolve('resolved')}>
+            {report.postId ? 'Ẩn nội dung và xử lý' : 'Đánh dấu đã xử lý'}
           </Button>
-          <Button variant="secondary" onClick={() => resolve('dismissed')}>
+          <Button variant="secondary" disabled={pending} onClick={() => resolve('dismissed')}>
             Bỏ qua báo cáo
           </Button>
         </div>

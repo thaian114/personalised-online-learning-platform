@@ -7,9 +7,15 @@ import {
   submitPlacementTest,
   submitAssignment,
   getInstructorSubmissions,
+  getMySubmissions,
+  getLessonQuestionsForEditing,
+  saveLessonQuestions,
+  getCourseAssignment,
+  saveCourseAssignment,
   gradeSubmission,
 } from './assessments.service.js';
 import { requireAuth, requireRole } from '../../middleware/auth.js';
+import prisma from '../../db/prisma.js';
 
 const router = Router();
 
@@ -102,6 +108,84 @@ router.post(
   },
 );
 
+// GET /courses/:id/assignment - Assignment prompt and due date
+router.get('/courses/:id/assignment', async (req, res, next) => {
+  try {
+    res.json({ success: true, data: await getCourseAssignment(req.params.id) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// PUT /instructor/courses/:id/assignment - Create/update the course assignment
+router.put(
+  '/instructor/courses/:id/assignment',
+  requireRole('instructor', 'admin'),
+  async (req, res, next) => {
+    try {
+      res.json({ success: true, data: await saveCourseAssignment(req.params.id, req.body || {}, req.user) });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+// GET/PUT /instructor/courses/:id/lessons/:lessonId/quiz - Author lesson quiz (with answers)
+router.get(
+  '/instructor/courses/:id/lessons/:lessonId/quiz',
+  requireRole('instructor', 'admin'),
+  async (req, res, next) => {
+    try {
+      res.json({
+        success: true,
+        data: await getLessonQuestionsForEditing(req.params.id, req.params.lessonId, req.user),
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+router.put(
+  '/instructor/courses/:id/lessons/:lessonId/quiz',
+  requireRole('instructor', 'admin'),
+  async (req, res, next) => {
+    try {
+      const data = await saveLessonQuestions(
+        req.params.id,
+        req.params.lessonId,
+        req.body?.questions,
+        req.user,
+      );
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+// GET /me/quiz-results - Latest result per lesson quiz for the current student
+router.get('/me/quiz-results', requireAuth, async (req, res, next) => {
+  try {
+    const results = await prisma.quizResult.findMany({
+      where: { userId: req.user.id },
+      include: { lesson: { select: { title: true } } },
+      orderBy: { updatedAt: 'desc' },
+    });
+    res.json({ success: true, data: results });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// GET /me/submissions?courseId= - Student's own submissions with grades/feedback
+router.get('/me/submissions', requireAuth, async (req, res, next) => {
+  try {
+    res.json({ success: true, data: await getMySubmissions(req.user.id, req.query.courseId) });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // GET /instructor/submissions - Instructor reviews pending submissions
 router.get(
   '/instructor/submissions',
@@ -109,7 +193,7 @@ router.get(
   requireRole('instructor', 'admin'),
   async (req, res, next) => {
     try {
-      const result = await getInstructorSubmissions(req.query);
+      const result = await getInstructorSubmissions(req.query, req.user);
       res.json({
         success: true,
         data: result.submissions,
@@ -129,7 +213,7 @@ router.put(
   async (req, res, next) => {
     try {
       const { score, feedback, status } = req.body || {};
-      const result = await gradeSubmission(req.params.id, { score, feedback, status });
+      const result = await gradeSubmission(req.params.id, { score, feedback, status }, req.user);
       res.json({
         success: true,
         message: status === 'draft' ? 'Đã lưu điểm nháp' : 'Đã công bố điểm cho học viên',

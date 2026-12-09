@@ -55,3 +55,35 @@ test('catalogue prerequisites reference existing courses and contain no cycles',
     }
   }
 });
+
+test('every lesson of every course has its own content and its own quiz', async () => {
+  const { allLessons } = await import('../src/course-content.js');
+  const seen = new Set();
+  for (const course of initialCourses) {
+    for (let id = 1; id <= course.lessons; id++) {
+      const content = getLessonContent(course.id, id);
+      assert.ok(content, `missing content for ${course.id}:${id}`);
+      assert.ok(content.body.length > 100, `${course.id}:${id} body too short`);
+      assert.ok(content.examples.length >= 3 && content.objectives.length >= 2);
+      assert.ok(content.questions.length >= 3, `${course.id}:${id} needs ≥3 questions`);
+      for (const q of content.questions) {
+        assert.equal(q.options.length, 4);
+        assert.equal(new Set(q.options).size, 4, `${course.id}:${id} duplicate options`);
+        assert.ok(Number.isInteger(q.answer) && q.answer >= 0 && q.answer < 4);
+        assert.ok(q.prompt && q.explanation);
+        const key = q.prompt + '|' + q.options[q.answer];
+        assert.ok(!seen.has(key), `quiz question repeated: ${q.prompt}`);
+        seen.add(key);
+      }
+    }
+  }
+  assert.ok(Object.keys(allLessons).length >= 70);
+});
+
+test('catalogue covers grammar, vocabulary, reading, writing and exam only (no listening/speaking)', () => {
+  const allowed = new Set(['Ngữ pháp', 'Từ vựng', 'Đọc hiểu', 'Viết', 'Luyện thi']);
+  for (const c of initialCourses) assert.ok(allowed.has(c.category), `${c.id}: ${c.category}`);
+  for (const level of ['Cơ bản', 'Trung cấp', 'Nâng cao']) {
+    assert.ok(initialCourses.some((c) => c.status === 'published' && c.level === level));
+  }
+});

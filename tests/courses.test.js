@@ -42,12 +42,14 @@ test('2. GET /api/courses should return published courses from database', async 
 });
 
 test('3. GET /api/courses with search and filter', async () => {
-  // Test search with diacritics
-  const res = await fetch(`${baseUrl}/courses?search=giao tiep`);
+    // Search without diacritics matches the Vietnamese category "Ngữ pháp"
+  const res = await fetch(`${baseUrl}/courses?search=ngu%20phap`);
   const json = await res.json();
 
   assert.equal(res.status, 200);
-  assert.ok(json.data.some((c) => c.category === 'Giao tiếp' || c.title.includes('English')));
+  assert.ok(json.data.length > 0);
+  assert.ok(json.data.every((c) => c.category === 'Ngữ pháp' || /ngu phap/i.test(c.description)));
+  assert.ok(json.data.some((c) => c.id === 'foundations'));
 
   // Test level filter
   const resLevel = await fetch(`${baseUrl}/courses?level=C%C6%A1+b%E1%BA%A3n`);

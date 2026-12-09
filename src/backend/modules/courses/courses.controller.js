@@ -1,5 +1,6 @@
 // Courses & Lessons HTTP Controller (Express Router)
 import { Router } from 'express';
+import prisma from '../../db/prisma.js';
 import {
   getCoursesList,
   getCourseById,
@@ -11,6 +12,7 @@ import {
   deleteLesson,
 } from './courses.service.js';
 import { requireAuth, requireRole } from '../../middleware/auth.js';
+import { notifyEnrolledStudents, writeAudit } from '../../lib/audit.js';
 
 const router = Router();
 
@@ -24,7 +26,8 @@ router.get('/courses', async (req, res, next) => {
       search,
       level,
       category,
-      status: status || 'published',
+      // Only staff may list unpublished courses through the public catalogue.
+      status: req.user && req.user.role !== 'student' ? status || 'published' : 'published',
       sort,
       page,
       limit,
@@ -43,6 +46,10 @@ router.get('/courses', async (req, res, next) => {
 router.get('/courses/:id', async (req, res, next) => {
   try {
     const course = await getCourseById(req.params.id);
+    const canSeeUnpublished = req.user && (req.user.role === 'admin' || req.user.role === 'instructor');
+    if (course.status !== 'published' && !canSeeUnpublished) {
+      return res.status(404).json({ success: false, message: 'Không tìm thấy khóa học' });
+    }
     res.json({
       success: true,
       data: course,
@@ -62,27 +69,31 @@ router.get(
   async (req, res, next) => {
     try {
       const { search, level, category, status, page, limit } = req.query;
+      // Filter by owner BEFORE paginating so totals and pages are correct.
       const result = await getCoursesList({
         search,
         level,
         category,
         status: status || 'all',
-        page,
-        limit,
+        page: 1,
+        limit: 10000,
       });
-
-      // Filter by instructor if not admin
-      let courses = result.courses;
+      let all = result.courses;
       if (req.user.role !== 'admin') {
-        courses = courses.filter((c) => !c.teacherId || c.teacherId === req.user.id);
+        all = all.filter((c) => !c.teacherId || c.teacherId === req.user.id);
       }
+      const pageNum = Math.max(1, parseInt(page, 10) || 1);
+      const limitNum = Math.max(1, parseInt(limit, 10) || 50);
+      const courses = all.slice((pageNum - 1) * limitNum, pageNum * limitNum);
 
       res.json({
         success: true,
         data: courses,
         pagination: {
-          ...result.pagination,
-          total: courses.length,
+          total: all.length,
+          page: pageNum,
+          limit: limitNum,
+          totalPages: Math.ceil(all.length / limitNum) || 1,
         },
       });
     } catch (error) {
@@ -117,7 +128,11 @@ router.put(
   requireRole('instructor', 'admin'),
   async (req, res, next) => {
     try {
+      const before = await prisma.course.findUnique({ where: { id: req.params.id }, select: { status: true } });
       const course = await updateCourse(req.params.id, req.body, req.user);
+      if (before && course?.status && before.status !== course.status) {
+        await writeAudit(req.user, course.status === 'published' ? 'Xuất bản khóa học' : `Đổi trạng thái khóa học → ${course.status}`, course.title);
+      }
       res.json({
         success: true,
         message: 'Cập nhật khóa học thành công',
@@ -152,6 +167,14 @@ router.post(
   async (req, res, next) => {
     try {
       const lesson = await addLesson(req.params.id, req.body, req.user);
+      const course = await prisma.course.findUnique({ where: { id: req.params.id }, select: { status: true, title: true } });
+      if (course?.status === 'published') {
+        await notifyEnrolledStudents(req.params.id, {
+          title: `Bài học mới: ${lesson.title || ''}`.trim(),
+          body: `Khóa ${course.title} vừa có bài học mới.`,
+          to: `/learn/${req.params.id}/${lesson.id}`,
+        });
+      }
       res.status(201).json({
         success: true,
         message: 'Thêm bài học thành công',

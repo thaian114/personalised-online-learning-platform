@@ -150,3 +150,8 @@ playwright-report/
 !.env.example
 *.db
 *.db-journal
+
+# Local database and uploaded files
+*.db
+*.db-journal
+uploads/

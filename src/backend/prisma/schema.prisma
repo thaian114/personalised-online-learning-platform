@@ -15,7 +15,7 @@ model User {
   id        String    @id @default(uuid())
   email     String    @unique
   name      String
-  password     String?   @default("Demo@123")
+  password     String?   // salted scrypt hash "salt:hash"; null = cannot log in
   role         String    @default("student") // student, instructor, admin
   level        String?   @default("A1") // CEFR level: A1, A2, B1, B2
   goal         String?   @default("Củng cố nền tảng")
@@ -32,6 +32,10 @@ model User {
   placementResult PlacementResult?
   submissions     Submission[]
   notifications   Notification[]
+  discussions     Discussion[]
+  reports         Report[]           @relation("ReportReporter")
+  recEvents       RecommendationEvent[]
+  files           StoredFile[]
 }
 
 model Course {
@@ -210,4 +214,82 @@ model Notification {
   updatedAt DateTime @updatedAt
 
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// ==================== Interaction, moderation, audit ====================
+
+model Discussion {
+  id         String    @id @default(uuid())
+  courseId   String
+  lessonId   Int
+  userId     String
+  text       String
+  reply      String?
+  replyBy    String?   // display name of instructor who replied
+  repliedAt  DateTime?
+  hidden     Boolean   @default(false) // hidden by moderation
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([courseId, lessonId])
+}
+
+model Report {
+  id          String   @id @default(uuid())
+  title       String
+  context     String   @default("")
+  content     String   @default("")
+  postId      String?  // Discussion id being reported (optional)
+  reporterId  String
+  status      String   @default("pending") // pending, resolved, dismissed
+  note        String   @default("")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  reporter    User     @relation("ReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  actorId   String?
+  actor     String   // display name at the time of the action
+  action    String
+  target    String
+  createdAt DateTime @default(now())
+}
+
+// ==================== Advanced component (Direction 2) ====================
+
+// Logged when a recommendation is shown (impression), opened (click) or leads to enrollment.
+// Used for online evaluation (CTR, recommendation-to-enrollment conversion).
+model RecommendationEvent {
+  id        String   @id @default(uuid())
+  userId    String
+  courseId  String
+  event     String   // impression, click, enroll
+  rank      Int?
+  score     Float?
+  algorithm String   @default("multi-factor-v2")
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, event])
+}
+
+// ==================== Uploads ====================
+
+model StoredFile {
+  id        String   @id @default(uuid())
+  ownerId   String
+  purpose   String   // submission, lesson-video
+  filename  String
+  mimeType  String
+  size      Int
+  path      String   // path relative to UPLOAD_DIR
+  createdAt DateTime @default(now())
+
+  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 }

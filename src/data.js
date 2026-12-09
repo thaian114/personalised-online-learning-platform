@@ -1,3 +1,4 @@
+import { getLessonContent } from './course-content.js';
 export const roles = { student: 'Học viên', instructor: 'Giảng viên', admin: 'Quản trị viên' };
 export const roleHome = {
   student: '/dashboard',
@@ -6,7 +7,7 @@ export const roleHome = {
 };
 export const goals = [
   'Củng cố nền tảng',
-  'Giao tiếp hằng ngày',
+  'Mở rộng vốn từ và đọc hiểu',
   'Học tập và công việc',
   'Chuẩn bị thi cử',
 ];
@@ -19,81 +20,102 @@ export const initialCourses = [
     color: 'indigo',
     level: 'Cơ bản',
     category: 'Ngữ pháp',
-    description: 'Build a foundation in English grammar and everyday vocabulary.',
-    reason: 'Build foundational skills before progressing to intermediate courses.',
-    lessons: 12,
+    description: 'Core grammar for beginners: be, present simple, questions, time and the past simple.',
+    reason: 'Build foundational grammar before intermediate reading, writing and exam courses.',
+    lessons: 8,
     hours: 3,
     teacher: 'Linh Trần',
     learners: 64,
     status: 'published',
     prerequisite: '',
     outcomes: [
-      'Introduce yourself and use basic sentence structures.',
-      'Choose subject pronouns and correct forms of be.',
-      'Apply knowledge through lesson quizzes and writing practice.',
+      'Introduce yourself with correct sentence structures.',
+      'Use the present simple and past simple accurately.',
+      'Ask and answer questions with do, does and did.',
+    ],
+  },
+  {
+    id: 'vocabulary',
+    title: 'Core Vocabulary',
+    art: 'ABC',
+    color: 'teal',
+    level: 'Cơ bản',
+    category: 'Từ vựng',
+    description: 'The most useful everyday words: people, home, food, numbers, jobs and descriptions.',
+    reason: 'Grow the word bank you need for every other course.',
+    lessons: 6,
+    hours: 2,
+    teacher: 'Thanh Nguyễn',
+    learners: 41,
+    status: 'published',
+    prerequisite: '',
+    outcomes: [
+      'Use high-frequency words for daily topics.',
+      'Choose countable and uncountable nouns correctly.',
+      'Describe people, places and jobs.',
     ],
   },
   {
     id: 'everyday',
     title: 'Everyday English',
     art: 'Hi!',
-    color: 'teal',
+    color: 'peach',
     level: 'Cơ bản',
-    category: 'Giao tiếp',
-    description: 'Practise short conversations in familiar everyday situations.',
-    reason: 'Practise communication through greetings, introductions and daily routines.',
-    lessons: 10,
-    hours: 3,
+    category: 'Từ vựng',
+    description: 'Words and short texts for daily life: greetings, introductions, routines, notes and plans.',
+    reason: 'Practise reading and writing short everyday texts.',
+    lessons: 6,
+    hours: 2,
     teacher: 'Linh Trần',
     learners: 48,
     status: 'published',
     prerequisite: '',
     outcomes: [
-      'Start and close a conversation politely.',
-      'Introduce your hometown and interests.',
-      'Describe daily routines and ask follow-up questions.',
+      'Read and write short everyday messages.',
+      'Introduce yourself and describe your routine in writing.',
+      'Make and answer plans in writing.',
     ],
   },
   {
     id: 'reading',
     title: 'Reading Essentials',
     art: 'Read',
-    color: 'peach',
+    color: 'lilac',
     level: 'Trung cấp',
     category: 'Đọc hiểu',
-    description: 'Đọc hiểu ý chính và mở rộng vốn từ từng ngày.',
-    reason: 'Hoàn thành khóa nền tảng để sẵn sàng học.',
-    lessons: 10,
-    hours: 4,
+    description: 'Core reading strategies: main idea, detail, context, reference, fact versus opinion and summary.',
+    reason: 'Turn grammar knowledge into confident reading.',
+    lessons: 6,
+    hours: 3,
     teacher: 'Thanh Nguyễn',
-    learners: 32,
+    learners: 36,
     status: 'published',
     prerequisite: 'foundations',
     outcomes: [
-      'Tìm ý chính và thông tin cụ thể.',
-      'Đoán nghĩa từ trong ngữ cảnh.',
-      'Tóm tắt các đoạn văn ngắn.',
+      'Find the main idea and key details.',
+      'Guess new words from context.',
+      'Summarise short texts in your own words.',
     ],
   },
   {
-    id: 'listening',
-    title: 'Listening Starter',
-    art: 'Listen',
-    color: 'lilac',
-    level: 'Cơ bản',
-    category: 'Nghe',
-    description: 'Làm quen với giọng nói và những hội thoại ngắn.',
-    reason: 'Luyện nghe từ những tình huống quen thuộc.',
-    lessons: 8,
-    hours: 2,
+    id: 'writing',
+    title: 'Writing Clearly',
+    art: 'Pen',
+    color: 'indigo',
+    level: 'Trung cấp',
+    category: 'Viết',
+    description: 'Write correct sentences and well-organised paragraphs and emails.',
+    reason: 'Build clear, correct writing step by step.',
+    lessons: 6,
+    hours: 3,
     teacher: 'Linh Trần',
-    learners: 16,
+    learners: 30,
     status: 'published',
-    prerequisite: '',
+    prerequisite: 'foundations',
     outcomes: [
-      'Nhận biết thông tin trong hội thoại.',
-      'Nghe số, giờ và địa điểm.',
-      'Làm quen với nối âm cơ bản.',
+      'Write complete, well-punctuated sentences.',
+      'Organise paragraphs with topic sentences.',
+      'Edit your own writing for common errors.',
     ],
   },
   {
@@ -103,18 +125,102 @@ export const initialCourses = [
     color: 'teal',
     level: 'Trung cấp',
     category: 'Ngữ pháp',
-    description: 'Thực hành cấu trúc câu và các thì phổ biến.',
-    reason: 'Ôn lại phần ngữ pháp còn cần cải thiện.',
-    lessons: 8,
+    description: 'Intermediate grammar: present perfect, past continuous, comparisons, modals, conditionals and the passive.',
+    reason: 'Strengthen intermediate grammar for writing and exams.',
+    lessons: 6,
     hours: 3,
     teacher: 'Linh Trần',
     learners: 0,
     status: 'draft',
     prerequisite: 'foundations',
     outcomes: [
-      'Phân biệt các thì thông dụng.',
-      'Viết câu đúng ngữ pháp.',
-      'Sử dụng cấu trúc trong ngữ cảnh.',
+      'Choose between past simple and present perfect.',
+      'Use modal verbs and the first conditional.',
+      'Form and use the passive voice.',
+    ],
+  },
+  {
+    id: 'vocab-context',
+    title: 'Vocabulary in Context',
+    art: 'Words',
+    color: 'peach',
+    level: 'Trung cấp',
+    category: 'Từ vựng',
+    description: 'Collocations, phrasal verbs, word formation, register and commonly confused words.',
+    reason: 'Make your vocabulary precise and natural.',
+    lessons: 6,
+    hours: 3,
+    teacher: 'Thanh Nguyễn',
+    learners: 22,
+    status: 'published',
+    prerequisite: 'vocabulary',
+    outcomes: [
+      'Use natural collocations and phrasal verbs.',
+      'Build word families with prefixes and suffixes.',
+      'Choose formal or informal words for the reader.',
+    ],
+  },
+  {
+    id: 'workplace',
+    title: 'Writing for Work',
+    art: 'Mail',
+    color: 'lilac',
+    level: 'Trung cấp',
+    category: 'Viết',
+    description: 'Professional writing: formal emails, polite requests, progress updates, meeting notes and short reports.',
+    reason: 'English writing for study and work.',
+    lessons: 6,
+    hours: 3,
+    teacher: 'Linh Trần',
+    learners: 26,
+    status: 'published',
+    prerequisite: 'writing',
+    outcomes: [
+      'Write clear formal emails.',
+      'Report progress and record meeting actions.',
+      'Write short reports with recommendations.',
+    ],
+  },
+  {
+    id: 'academic-reading',
+    title: 'Academic Reading',
+    art: 'Text',
+    color: 'indigo',
+    level: 'Nâng cao',
+    category: 'Đọc hiểu',
+    description: 'Read articles and research efficiently and critically.',
+    reason: 'Prepare for university-level reading.',
+    lessons: 6,
+    hours: 4,
+    teacher: 'Thanh Nguyễn',
+    learners: 14,
+    status: 'published',
+    prerequisite: 'reading',
+    outcomes: [
+      'Skim and scan long academic texts.',
+      'Follow arguments, hedging and signposting.',
+      'Evaluate evidence critically.',
+    ],
+  },
+  {
+    id: 'academic-writing',
+    title: 'Academic Writing',
+    art: 'Essay',
+    color: 'teal',
+    level: 'Nâng cao',
+    category: 'Viết',
+    description: 'Academic register, thesis statements, paraphrasing, cohesion, data description and conclusions.',
+    reason: 'Write essays and reports at university level.',
+    lessons: 6,
+    hours: 4,
+    teacher: 'Linh Trần',
+    learners: 12,
+    status: 'published',
+    prerequisite: 'writing',
+    outcomes: [
+      'Write in a formal academic register.',
+      'Paraphrase sources and build cohesive paragraphs.',
+      'Describe data and write strong conclusions.',
     ],
   },
   {
@@ -124,75 +230,60 @@ export const initialCourses = [
     color: 'peach',
     level: 'Trung cấp',
     category: 'Luyện thi',
-    description: 'Chuẩn bị kiến thức nền tảng cho mục tiêu thi cử.',
-    reason: 'Xây nền tảng trước khi bắt đầu lộ trình luyện thi.',
-    lessons: 12,
-    hours: 5,
+    description: 'Reading and writing exam skills: formats, question types, planning and time management.',
+    reason: 'Learn exam techniques before intensive practice.',
+    lessons: 6,
+    hours: 3,
     teacher: 'Thanh Nguyễn',
-    learners: 24,
+    learners: 33,
     status: 'published',
     prerequisite: 'foundations',
     outcomes: [
-      'Làm quen với các dạng câu hỏi.',
-      'Cải thiện tốc độ đọc hiểu.',
-      'Lập kế hoạch ôn tập phù hợp.',
+      'Understand reading and writing exam formats.',
+      'Handle headings, True/False/Not Given and completion tasks.',
+      'Plan answers and manage time.',
+    ],
+  },
+  {
+    id: 'ielts-prep',
+    title: 'IELTS Reading & Writing',
+    art: '7.0',
+    color: 'lilac',
+    level: 'Nâng cao',
+    category: 'Luyện thi',
+    description: 'Intensive preparation for IELTS Academic Reading and Writing Tasks 1 and 2.',
+    reason: 'Target a higher IELTS band in reading and writing.',
+    lessons: 6,
+    hours: 5,
+    teacher: 'Thanh Nguyễn',
+    learners: 19,
+    status: 'published',
+    prerequisite: 'exam',
+    outcomes: [
+      'Write Task 1 reports with clear overviews.',
+      'Plan and develop Task 2 essays.',
+      'Answer Yes/No/Not Given and summary tasks.',
     ],
   },
 ];
 
-const curricula = {
-  foundations: [
-    'Greetings and introductions',
-    'Nouns and pronouns',
-    'The verb to be',
-    'Thì hiện tại đơn',
-    'Câu phủ định và câu hỏi',
-    'Trạng từ tần suất',
-    'Giới từ thời gian',
-    'Thì hiện tại tiếp diễn',
-    'Thì quá khứ đơn',
-    'Từ vựng hằng ngày',
-    'Luyện tập tổng hợp',
-    'Ôn tập cuối khóa',
-  ],
-  everyday: [
-    'Saying hello',
-    'Introducing yourself',
-    'Talking about your day',
-    'At the café',
-    'Asking for directions',
-    'Going shopping',
-    'Making plans',
-    'At work',
-    'Talking on the phone',
-    'Let’s have a conversation',
-  ],
-  reading: [
-    'Finding the main idea',
-    'Reading for details',
-    'Understanding context',
-    'Everyday messages',
-    'Short stories',
-    'News and articles',
-    'Making inferences',
-    'Connecting ideas',
-    'Summarising a text',
-    'Reading practice',
-  ],
-  listening: [
-    'Sounds and words',
-    'Numbers and time',
-    'Where are you from?',
-    'Everyday conversations',
-    'Directions',
-    'Making arrangements',
-    'Listen for details',
-    'Listening practice',
-  ],
-};
+// Fallback titles for courses created without content (instructor-made courses before lessons exist).
+const curricula = {};
 // EXTEND(DATA_MODEL): course.lessons là SỐ LƯỢNG; lesson.id là số 1..N trong từng course.
 // Nếu BE dùng UUID hoặc cho xóa/đổi thứ tự bài, đổi đồng bộ routes, completed và các khóa *Edits.
 export function getLessons(course) {
+  // Lessons loaded from the API (real ids, titles and durations).
+  if (Array.isArray(course.lessonList) && course.lessonList.length) {
+    return course.lessonList.map((l) => ({ id: l.id, title: l.title, minutes: l.minutes || 10 }));
+  }
+  // Seed / offline: titles from the course content library.
+  if (getLessonContent(course.id, 1)) {
+    return Array.from({ length: course.lessons }, (_, index) => ({
+      id: index + 1,
+      title: getLessonContent(course.id, index + 1)?.en || 'Practice ' + (index + 1),
+      minutes: 15,
+    }));
+  }
   const titles = course.lessonTitles ||
     curricula[course.id] || [
       'Getting started',
@@ -340,73 +431,60 @@ export const quizQuestions = [
     '“Usually” chỉ thói quen; “she” đi với “does”.',
   ),
 ];
+// Placement test: 20 questions in four CEFR bands (A1 → B2), five per band.
+// Each band mixes grammar (2), vocabulary (1), reading (1) and writing (1).
+// Written with the correct option first; the helper places it at a varying position.
+const placementItem = (id, band, skill, prompt, correct, wrong, explanation, position) => {
+  const options = [...wrong];
+  options.splice(position, 0, correct);
+  return { id, band, skill, prompt, options, answer: position, explanation };
+};
+export const PLACEMENT_BANDS = ['A1', 'A2', 'B1', 'B2'];
+export const PLACEMENT_PASS_MARK = 3; // correct answers needed out of 5 in a band
 export const placementQuestions = [
-  ...quizQuestions,
-  q('p11', 'I ___ a student.', ['is', 'are', 'am', 'be'], 2, '“I” luôn đi với “am”.'),
-  q(
-    'p12',
-    'What is the opposite of “early”?',
-    ['fast', 'late', 'slow', 'soon'],
-    1,
-    '“Late” có nghĩa là muộn, trái nghĩa với “early”.',
-  ),
-  q(
-    'p13',
-    'There ___ two books on the table.',
-    ['is', 'am', 'be', 'are'],
-    3,
-    '“Two books” là số nhiều nên dùng “are”.',
-  ),
-  q(
-    'p14',
-    'I went to the park ___.',
-    ['yesterday', 'tomorrow', 'now', 'every day'],
-    0,
-    '“Went” là quá khứ của “go”, phù hợp với “yesterday”.',
-  ),
-  q(
-    'p15',
-    'Anna takes a bus to work. How does she travel?',
-    ['By train', 'By bus', 'On foot', 'By bike'],
-    1,
-    'Đoạn văn nói rõ Anna đi bằng xe buýt.',
-  ),
-  q(
-    'p16',
-    'This book is ___ than that one.',
-    ['interesting', 'most interesting', 'more interesting', 'interest'],
-    2,
-    'So sánh hơn của “interesting” dùng “more interesting”.',
-  ),
-  q(
-    'p17',
-    'We have lived here ___ 2020.',
-    ['for', 'in', 'since', 'at'],
-    2,
-    '“Since” đi với mốc thời gian bắt đầu.',
-  ),
-  q(
-    'p18',
-    'If it rains, I ___ at home.',
-    ['stay yesterday', 'will stay', 'stayed', 'have stay'],
-    1,
-    'Câu điều kiện loại một: if + hiện tại đơn, will + động từ.',
-  ),
-  q(
-    'p19',
-    'Could you ___ me a hand?',
-    ['make', 'do', 'give', 'take'],
-    2,
-    '“Give someone a hand” nghĩa là giúp đỡ ai đó.',
-  ),
-  q(
-    'p20',
-    'The library closes at 6 p.m. Can you enter at 7 p.m.?',
-    ['Yes, always.', 'No, it is closed.', 'Only on Fridays.', 'The text does not say.'],
-    1,
-    'Thư viện đóng cửa lúc 6 giờ tối, nên 7 giờ đã đóng cửa.',
-  ),
+  placementItem('a1-1', 'A1', 'Ngữ pháp', 'She ___ from Vietnam.', 'is', ['are', 'am', 'be'], 'She takes is.', 0),
+  placementItem('a1-2', 'A1', 'Ngữ pháp', 'There ___ two books on the desk.', 'are', ['is', 'be', 'am'], 'Two books is plural: there are.', 2),
+  placementItem('a1-3', 'A1', 'Từ vựng', 'The opposite of “cheap” is ___.', 'expensive', ['small', 'easy', 'slow'], 'Cheap ↔ expensive.', 1),
+  placementItem('a1-4', 'A1', 'Đọc hiểu', 'Notice: “Library closed on Sundays.” Can you visit on Sunday?', 'No', ['Yes', 'Only in the morning', 'Only with a card'], 'The notice says it is closed on Sundays.', 3),
+  placementItem('a1-5', 'A1', 'Viết', 'Choose the correctly written sentence.', 'My name is Lan and I live in Hue.', ['my name is lan and i live in hue', 'My name Lan and I living in Hue.', 'My name is Lan, I lives in Hue.'], 'Capital letters, a verb in each clause and correct agreement.', 2),
+
+  placementItem('a2-1', 'A2', 'Ngữ pháp', 'I ___ to the cinema last night.', 'went', ['go', 'have gone', 'was go'], 'Last night is a finished time: past simple went.', 1),
+  placementItem('a2-2', 'A2', 'Ngữ pháp', 'This book is ___ than that one.', 'more interesting', ['interestinger', 'most interesting', 'more interest'], 'Long adjectives form comparatives with more.', 3),
+  placementItem('a2-3', 'A2', 'Từ vựng', 'I need to ___ an appointment with the dentist.', 'make', ['do', 'build', 'put'], 'The collocation is make an appointment.', 0),
+  placementItem('a2-4', 'A2', 'Đọc hiểu', 'Email: “Hi Tom, the meeting has moved from Tuesday to Thursday, same time (10 am).” When is the meeting now?', 'Thursday at 10 am', ['Tuesday at 10 am', 'Both Tuesday and Thursday', 'It has been cancelled'], 'It moved to Thursday at the same time.', 2),
+  placementItem('a2-5', 'A2', 'Viết', 'Join the ideas correctly: “It was cold. We went swimming.”', 'It was cold, but we went swimming.', ['It was cold, so we went swimming.', 'It was cold because we went swimming.', 'It was cold, we went swimming.'], 'The ideas contrast, so use but.', 1),
+
+  placementItem('b1-1', 'B1', 'Ngữ pháp', 'I ___ here since 2020.', 'have lived', ['live', 'am living', 'was living'], 'Since + a starting point uses the present perfect.', 3),
+  placementItem('b1-2', 'B1', 'Ngữ pháp', 'If it ___ tomorrow, we will stay at home.', 'rains', ['will rain', 'rained', 'is rain'], 'First conditional: if + present simple.', 0),
+  placementItem('b1-3', 'B1', 'Từ vựng', 'Engineers need to ___ out why the system failed.', 'find', ['look', 'give', 'take'], 'Find out = discover.', 2),
+  placementItem('b1-4', 'B1', 'Đọc hiểu', 'Text: “Although sales fell in March, the company still ended the quarter with a profit.” Which statement is true?', 'The company made a profit over the quarter.', ['Sales rose in March.', 'The company lost money in the quarter.', 'Sales did not change in March.'], 'Although introduces a contrast; the quarter ended in profit.', 1),
+  placementItem('b1-5', 'B1', 'Viết', 'Which is the best topic sentence for a paragraph about the benefits of cycling to work?', 'Cycling to work has several important benefits.', ['I bought a bike in 2019.', 'Bikes have two wheels.', 'Some people drive to work.'], 'A topic sentence states the main idea of the paragraph.', 3),
+
+  placementItem('b2-1', 'B2', 'Ngữ pháp', 'By the time we arrived, the film ___.', 'had already started', ['already started', 'has already started', 'was already start'], 'An action before another past action uses the past perfect.', 2),
+  placementItem('b2-2', 'B2', 'Ngữ pháp', 'The new bridge ___ by the end of next year.', 'will have been completed', ['will complete', 'has completed', 'is completing'], 'Future perfect passive: completed before a future time, by someone else.', 0),
+  placementItem('b2-3', 'B2', 'Từ vựng', 'The increase was ___: nothing similar had ever happened before.', 'unprecedented', ['predictable', 'ordinary', 'insignificant'], 'Unprecedented = never happened before.', 3),
+  placementItem('b2-4', 'B2', 'Đọc hiểu', 'Text: “The findings suggest that remote work may increase productivity, although further research is needed.” The writer is ___.', 'cautiously positive about remote work', ['certain that remote work increases productivity', 'against remote work', 'uninterested in productivity'], 'Suggest, may and further research is needed show cautious support.', 1),
+  placementItem('b2-5', 'B2', 'Viết', 'Choose the most appropriate sentence for an academic essay.', 'The data indicate a significant rise in urban migration.', ['Loads of people are moving to cities, right?', 'Cities are, like, getting super crowded.', 'I reckon tons more folks live in cities now.'], 'Academic style is formal, precise and impersonal.', 2),
 ];
+
+/**
+ * CEFR level from placement answers: a band counts as passed with ≥3/5 correct, and the level is the
+ * highest band reached while all lower bands are also passed (A1 is the floor).
+ */
+export function placementLevel(answers = {}) {
+  const bands = Object.fromEntries(
+    PLACEMENT_BANDS.map((band) => {
+      const items = placementQuestions.filter((q) => q.band === band);
+      const correct = items.filter((q) => Number(answers[q.id]) === q.answer && answers[q.id] !== undefined && answers[q.id] !== null).length;
+      return [band, { correct, total: items.length, passed: correct >= PLACEMENT_PASS_MARK }];
+    }),
+  );
+  let level = 'A1';
+  if (bands.A1.passed && bands.A2.passed) level = 'A2';
+  if (level === 'A2' && bands.B1.passed) level = 'B1';
+  if (level === 'B1' && bands.B2.passed) level = 'B2';
+  return { level, bands };
+}
 
 export const initialUsers = [
   { id: 'minh-anh', name: 'Minh Anh', email: 'minhanh@example.com', role: 'student', active: true },
@@ -513,8 +591,8 @@ export function createInitialState() {
     profile: { name: 'Minh Anh', email: 'minhanh@example.com', goal: goals[0], dailyMinutes: 20 },
     courses: initialCourses,
     users: initialUsers,
-    enrolled: ['foundations', 'everyday', 'listening'],
-    completed: { foundations: [1, 2, 3], everyday: [1, 2], listening: [1, 2] },
+    enrolled: ['foundations', 'everyday', 'vocabulary'],
+    completed: { foundations: [1, 2, 3], everyday: [1, 2], vocabulary: [1, 2] },
     quizResults: {},
     quizDrafts: {},
     placement: null,
@@ -610,7 +688,7 @@ export const defaultAssignment = {
   title: 'My daily routine',
   prompt:
     'Write a short paragraph about your daily routine. Use the present simple tense and include at least five activities.',
-  due: '2026-11-01T23:59',
+  due: '2026-12-31T23:59',
 };
 
 export function progressOf(course, completed) {

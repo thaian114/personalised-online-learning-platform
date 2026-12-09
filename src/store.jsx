@@ -1,74 +1,100 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { createInitialState, roles, sessionFor } from './data';
+import { goals } from './data';
 import { FeedbackToast, playFeedbackSound, silenceFeedbackSound } from './feedback';
+import {
+  assessmentsApi,
+  auth,
+  coursesApi,
+  getToken,
+  learningApi,
+  notificationsApi,
+  onUnauthorized,
+  setToken,
+  staffApi,
+  toPlacement,
+  toQuizResult,
+} from './api';
 
-const KEY = 'luma-english-demo-v1';
+// Only UI conveniences are kept in the browser (quiz drafts). Everything else comes from the API.
+const DRAFT_KEY = 'luma-drafts-v2';
 const SOUND_KEY = 'luma-feedback-sound';
 const Store = createContext(null);
 
-// TODO(API_STATE): Nạp dữ liệu theo phiên từ BE thay cho seed/localStorage; xem docs/HANDOFF.md.
-// Chỉ giữ cache demo này khi chạy demo; lỗi API không được tự chuyển sang dữ liệu mẫu.
-function readState() {
-  const initial = createInitialState();
+function emptyData() {
+  return {
+    session: null,
+    profile: { name: '', email: '', goal: goals[0], dailyMinutes: 20, level: 'A1' },
+    placement: null,
+    courses: [],
+    users: [],
+    enrolled: [],
+    completed: {},
+    quizResults: {},
+    submissions: [],
+    reports: [],
+    discussions: [],
+    notifications: [],
+    logs: [],
+    stats: null,
+  };
+}
+
+function readDrafts() {
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY));
-    if (!saved || saved.version !== 1) return initial;
-    const arrays = [
-      'courses',
-      'users',
-      'enrolled',
-      'submissions',
-      'reports',
-      'discussions',
-      'notifications',
-      'logs',
-    ];
-    const objects = [
-      'profile',
-      'completed',
-      'quizResults',
-      'quizDrafts',
-      'placementDraft',
-      'lessonEdits',
-      'questionEdits',
-      'courseSettings',
-    ];
-    if (
-      arrays.some((key) => !Array.isArray(saved[key])) ||
-      objects.some(
-        (key) => !saved[key] || typeof saved[key] !== 'object' || Array.isArray(saved[key]),
-      )
-    )
-      return initial;
-    if (
-      saved.courses.some(
-        (c) =>
-          !c ||
-          typeof c.id !== 'string' ||
-          typeof c.title !== 'string' ||
-          !Number.isInteger(c.lessons) ||
-          c.lessons < 1,
-      )
-    )
-      return initial;
-    if (
-      Object.values(saved.completed).some(
-        (ids) => !Array.isArray(ids) || ids.some((id) => !Number.isInteger(id)),
-      )
-    )
-      return initial;
-    if (saved.session && (!roles[saved.session.role] || typeof saved.session.userId !== 'string'))
-      return initial;
-    return { ...initial, ...saved };
+    const saved = JSON.parse(localStorage.getItem(DRAFT_KEY));
+    return {
+      quizDrafts: saved?.quizDrafts && typeof saved.quizDrafts === 'object' ? saved.quizDrafts : {},
+      placementDraft:
+        saved?.placementDraft && typeof saved.placementDraft === 'object' ? saved.placementDraft : {},
+    };
   } catch {
-    return initial;
+    return { quizDrafts: {}, placementDraft: {} };
   }
 }
 
+// Which slices each role needs, and how to load them.
+const LOADERS = {
+  courses: async (role) =>
+    role === 'student' ? coursesApi.published() : coursesApi.manageable(),
+  progress: async () => {
+    const p = await learningApi.progress();
+    return { enrolled: p.enrolledCourses || [], completed: p.completed || {} };
+  },
+  quizResults: async () => {
+    const list = await assessmentsApi.myQuizResults();
+    return {
+      quizResults: Object.fromEntries(list.map((q) => [q.courseId + '-' + q.lessonId, toQuizResult(q)])),
+    };
+  },
+  submissions: async (role) =>
+    role === 'student' ? assessmentsApi.mySubmissions() : assessmentsApi.instructorSubmissions(),
+  notifications: async () => notificationsApi.list(),
+  discussions: async () => staffApi.discussions(),
+  users: async () =>
+    (await staffApi.users()).map((u) => ({
+      id: u.id,
+      name: u.name,
+      email: u.email,
+      role: u.role,
+      active: u.active,
+      level: u.level,
+      goal: u.goal,
+    })),
+  reports: async () => staffApi.reports(),
+  logs: async () => staffApi.logs(),
+  stats: async () => staffApi.stats(),
+};
+
+const ROLE_SLICES = {
+  student: ['courses', 'progress', 'quizResults', 'submissions', 'notifications'],
+  instructor: ['courses', 'submissions', 'discussions', 'notifications'],
+  admin: ['courses', 'users', 'reports', 'logs', 'stats', 'notifications'],
+};
+
 export function StoreProvider({ children }) {
-  const [state, setState] = useState(readState);
+  const [state, setState] = useState(() => ({ ...emptyData(), ...readDrafts() }));
+  const [booting, setBooting] = useState(() => Boolean(getToken()));
   const [toast, setToast] = useState(null);
-  const [storageError, setStorageError] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(() => {
     try {
       return localStorage.getItem(SOUND_KEY) !== 'off';
@@ -76,7 +102,9 @@ export function StoreProvider({ children }) {
       return true;
     }
   });
-  const files = useRef(new Map());
+  const sessionRef = useRef(null);
+  sessionRef.current = state.session;
+
   const playFeedback = useCallback(
     (tone) => {
       if (soundEnabled) void playFeedbackSound(tone);
@@ -84,7 +112,6 @@ export function StoreProvider({ children }) {
     [soundEnabled],
   );
   // REUSE(FEEDBACK): notify(message, 'success' | 'danger' | 'primary'); success/danger có âm.
-  // Gọi sau kết quả thao tác, ngoài updater/effect để tránh phát âm hoặc thông báo lặp.
   const notify = useCallback(
     (message, tone = 'success') => {
       setToast({ message, tone, id: crypto.randomUUID() });
@@ -102,8 +129,8 @@ export function StoreProvider({ children }) {
       // Keep the preference in memory when storage is unavailable.
     }
   }
-  // REUSE(STORE): update() đồng bộ và chỉ merge tầng đầu; object/array lồng nhau cần copy.
-  // Await API trong handler trước khi gọi update(); updater phải thuần, không chứa fetch/notify.
+  // REUSE(STORE): update() merges the top level only; use it for local UI state (drafts)
+  // and to apply data returned by the API. Never put fetch/notify inside the updater.
   const update = useCallback(
     (change) =>
       setState((previous) => ({
@@ -115,86 +142,123 @@ export function StoreProvider({ children }) {
 
   useEffect(() => {
     try {
-      localStorage.setItem(KEY, JSON.stringify(state));
-      setStorageError(false);
+      localStorage.setItem(
+        DRAFT_KEY,
+        JSON.stringify({ quizDrafts: state.quizDrafts, placementDraft: state.placementDraft }),
+      );
     } catch {
-      setStorageError(true);
+      // Drafts are a convenience only.
     }
-  }, [state]);
+  }, [state.quizDrafts, state.placementDraft]);
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => setToast(null), 5000);
     return () => clearTimeout(timer);
   }, [toast]);
-  useEffect(
-    () => () => {
-      for (const file of files.current.values()) URL.revokeObjectURL(file.url);
+
+  /** Reload slices from the API. refresh() reloads everything the current role needs. */
+  const refresh = useCallback(
+    async (...keys) => {
+      const session = sessionRef.current;
+      if (!session) return;
+      const wanted = keys.length ? keys : ROLE_SLICES[session.role] || [];
+      const results = await Promise.allSettled(wanted.map((key) => LOADERS[key](session.role)));
+      if (sessionRef.current?.userId !== session.userId) return; // user switched meanwhile
+      const patch = {};
+      const failed = [];
+      results.forEach((result, i) => {
+        const key = wanted[i];
+        if (result.status === 'rejected') return failed.push(key);
+        const value = result.value;
+        if (key === 'progress' || key === 'quizResults') Object.assign(patch, value);
+        else patch[key] = value;
+      });
+      setState((previous) => ({ ...previous, ...patch }));
+      if (failed.length) notify('Không tải được một phần dữ liệu. Hãy thử tải lại trang.', 'danger');
     },
-    [],
+    [notify],
   );
 
-  function startDemo(role) {
-    const userId = { student: 'minh-anh', instructor: 'linh-tran', admin: 'admin' }[role];
-    const user = state.users.find((user) => user.id === userId);
-    if (!user?.active) {
-      notify('Tài khoản mẫu đang tạm khóa. Hãy mở lại trong trang quản trị.', 'danger');
-      return false;
-    }
-    update((previous) => sessionFor(previous, user));
-    return user.role;
+  /** Apply an auth payload ({ token, session, profile, data.placement }) and load role data. */
+  const applySession = useCallback(
+    async (payload) => {
+      const token = payload.token;
+      if (token) setToken(token);
+      const session = payload.session || payload.data?.session;
+      const profile = payload.profile || payload.data?.profile;
+      const placement = payload.data?.placement || payload.placement || null;
+      sessionRef.current = session;
+      setState((previous) => ({
+        ...emptyData(),
+        quizDrafts: previous.quizDrafts,
+        placementDraft: previous.placementDraft,
+        session,
+        profile: { ...emptyData().profile, ...profile },
+        placement: toPlacement(placement),
+      }));
+      await refresh();
+      return session;
+    },
+    [refresh],
+  );
+
+  const logout = useCallback(() => {
+    void auth.logout();
+    setToken(null);
+    sessionRef.current = null;
+    setState((previous) => ({ ...emptyData(), quizDrafts: previous.quizDrafts, placementDraft: {} }));
+  }, []);
+
+  const applyRef = useRef(applySession);
+  applyRef.current = applySession;
+
+  // Restore the session from a saved token on first load.
+  useEffect(() => {
+    onUnauthorized(() => {
+      setToken(null);
+      sessionRef.current = null;
+      setState((previous) => ({ ...emptyData(), quizDrafts: previous.quizDrafts }));
+    });
+    if (!getToken()) return;
+    let cancelled = false;
+    auth
+      .me()
+      .then((payload) => (cancelled ? null : applyRef.current(payload)))
+      .catch(() => setToken(null))
+      .finally(() => !cancelled && setBooting(false));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function login(email, password) {
+    return applySession(await auth.login(email, password));
   }
-  // TODO(API_UPLOADS): Map và blob URL chỉ tồn tại trong phiên, không phải upload lên server.
-  // Thay bằng fileId/URL do BE trả về; sửa cả nơi đọc files.current trong Learning/Instructor.
-  function keepFile(id, file) {
-    const previous = files.current.get(id);
-    if (previous) URL.revokeObjectURL(previous.url);
-    files.current.set(id, { file, url: URL.createObjectURL(file) });
+  async function register(data) {
+    return applySession(await auth.register(data));
   }
-  function resetDemo() {
-    for (const file of files.current.values()) URL.revokeObjectURL(file.url);
-    files.current.clear();
-    setState(createInitialState());
-    notify('Đã khôi phục dữ liệu mẫu.');
+  async function demoLogin(role) {
+    return applySession(await auth.demo(role));
   }
-  // TODO(API_AUDIT): Đây là nhật ký demo. BE ghi actor/thời gian sau khi kiểm tra và lưu thao tác.
-  // Caller quản trị/xuất bản phải chờ API thành công rồi cập nhật state; không tự tạo audit thật.
-  function logChange(action, target, extra = {}) {
-    update((previous) => ({
-      ...extra,
-      logs: [
-        {
-          id: crypto.randomUUID(),
-          actor: previous.session?.name || 'Admin',
-          action,
-          target,
-          createdAt: new Date().toISOString(),
-        },
-        ...previous.logs,
-      ],
-    }));
-  }
+
   return (
     <Store.Provider
       value={{
         state,
         update,
         notify,
-        startDemo,
-        keepFile,
-        files,
-        resetDemo,
-        logChange,
+        refresh,
+        login,
+        register,
+        demoLogin,
+        logout,
+        booting,
         soundEnabled,
         toggleSound,
         playFeedback,
       }}
     >
       {children}
-      {storageError && (
-        <div className="storage-notice" role="alert">
-          Trình duyệt không lưu được thay đổi. Dữ liệu chỉ còn trong phiên này.
-        </div>
-      )}
       <FeedbackToast toast={toast} onClose={() => setToast(null)} />
     </Store.Provider>
   );
@@ -214,4 +278,29 @@ export function useFormError() {
     if (message) playFeedback('danger');
   }
   return [error, reportError];
+}
+
+/** Small helper for async handlers: pending flag + error toast. */
+export function useAction() {
+  const { notify } = useStore();
+  const [pending, setPending] = useState(false);
+  const run = useCallback(
+    async (fn, { success, onError } = {}) => {
+      if (pending) return undefined;
+      setPending(true);
+      try {
+        const result = await fn();
+        if (success) notify(success);
+        return result;
+      } catch (error) {
+        if (onError) onError(error.message);
+        else notify(error.message || 'Đã xảy ra lỗi', 'danger');
+        return undefined;
+      } finally {
+        setPending(false);
+      }
+    },
+    [notify, pending],
+  );
+  return [pending, run];
 }

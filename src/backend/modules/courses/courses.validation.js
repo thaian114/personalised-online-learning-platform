@@ -1,7 +1,8 @@
 // Validation logic for Courses & Lessons
 
 export const VALID_LEVELS = ['Cơ bản', 'Trung cấp', 'Nâng cao'];
-export const VALID_CATEGORIES = ['Giao tiếp', 'Đọc hiểu', 'Nghe', 'Ngữ pháp', 'Luyện thi'];
+// Written English only — no listening or speaking courses.
+export const VALID_CATEGORIES = ['Ngữ pháp', 'Từ vựng', 'Đọc hiểu', 'Viết', 'Luyện thi'];
 export const VALID_STATUSES = ['draft', 'published', 'hidden'];
 
 export function validateCoursePayload(data, isUpdate = false) {

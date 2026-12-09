@@ -1,4 +1,15 @@
-# Bàn giao Luma English Frontend
+# Bàn giao Luma English
+
+> **Cập nhật 12/2026:** FE đã nối hoàn toàn với BE. Bảng "Bản đồ tích hợp" và các mục nói về
+> localStorage/`TODO(API_...)` bên dưới là **lịch sử** của giai đoạn interim. Trạng thái hiện tại:
+> xem [CHANGES.md](CHANGES.md). Điểm vào mã nguồn: `src/api/index.js` (mọi endpoint + mapper),
+> `src/store.jsx` (`refresh(...slices)` nạp dữ liệu theo vai trò), `src/backend/modules/*`.
+>
+> Thêm một API mới: (1) route + service trong `src/backend/modules/<module>`, kiểm quyền bằng
+> `requireAuth`/`requireRole` và kiểm chủ sở hữu trong service; (2) hàm gọi trong `src/api/index.js`;
+> (3) trong page: `await` API → `refresh('slice')` → `notify()`; lỗi hiển thị `error.message`;
+> (4) test API trong `tests/` và luồng E2E nếu là luồng chính.
+
 
 Project dùng React + JavaScript + Vite. Các luồng hiện chạy bằng dữ liệu demo trong trình duyệt. Chưa có API client, endpoint backend hoặc công tắc `mock/api`. Các nhãn dưới đây là comment hướng dẫn teammate tiếp tục công việc; chúng không bật/tắt tính năng khi chạy app.
 

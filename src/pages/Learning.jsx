@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import {
   BackLink,
   Badge,
@@ -16,19 +16,20 @@ import {
   Progress,
   Tabs,
 } from '../components';
+import { formatDate, getLessons, lessonCopy, validateUpload } from '../data';
 import {
-  defaultAssignment,
-  formatDate,
-  getLessons,
-  lessonCopy,
-  placementQuestions,
-  quizQuestions,
-  scoreAnswers,
-  validateUpload,
-} from '../data';
+  assessmentsApi,
+  coursesApi,
+  fileUrl,
+  learningApi,
+  openProtectedFile,
+  toPlacement,
+  toQuizResult,
+  uploadFile,
+} from '../api';
 import { useFormError, useStore } from '../store';
 import { FormError } from '../feedback';
-import { LessonOutline } from './Student';
+import { LessonOutline, RemoteState, useRemote } from './Student';
 import { getLessonContent } from '../course-content';
 
 function LessonSlides({ lesson, copy }) {
@@ -83,18 +84,25 @@ function LessonSlides({ lesson, copy }) {
   );
 }
 
-// TODO(API_LESSONS): Nội dung đang ghép getLessons/lessonCopy/lessonEdits, video từ Map trong Store.
-// Nối bài học + media/tài liệu của BE; download() hiện chỉ tạo .txt từ nội dung mẫu.
+// Lesson content: static teaching package (course-content.js) when available, otherwise the lesson
+// body/video saved by the instructor through the API.
 export function Lesson() {
   const { courseId, lessonId } = useParams();
-  const { state, update, notify, files } = useStore();
+  const { state, notify, refresh } = useStore();
   const navigate = useNavigate();
   const [tab, setTab] = useState('materials');
   const [question, setQuestion] = useState('');
   const [report, setReport] = useState(null);
   const [reason, setReason] = useState('Nội dung không liên quan');
+  const [pending, setPending] = useState(false);
   const course = state.courses.find((c) => c.id === courseId && c.status === 'published');
   const lesson = course && getLessons(course).find((l) => l.id === Number(lessonId));
+  const enrolled = state.enrolled.includes(courseId);
+  const detail = useRemote(() => coursesApi.detail(courseId), [courseId]);
+  const discussions = useRemote(
+    () => (enrolled && lesson ? learningApi.discussions(courseId, lesson.id) : Promise.resolve([])),
+    [courseId, lessonId, enrolled],
+  );
   if (!course || !lesson)
     return (
       <Empty
@@ -103,7 +111,7 @@ export function Lesson() {
         action={<Button to="/my-courses">Khóa học của tôi</Button>}
       />
     );
-  if (!state.enrolled.includes(courseId))
+  if (!enrolled)
     return (
       <Empty
         title="Đăng ký để bắt đầu học"
@@ -111,63 +119,44 @@ export function Lesson() {
         action={<Button to={'/courses/' + courseId}>Xem khóa học</Button>}
       />
     );
-  const edited = state.lessonEdits[courseId + '-' + lesson.id];
-  const copy =
+  const saved = detail.data?.lessonList?.find((l) => l.id === lesson.id);
+  const staticCopy =
     getLessonContent(courseId, lesson.id) ||
-    (course.id === 'foundations' && lessonCopy[lesson.id]
-      ? lessonCopy[lesson.id]
-      : {
-          en: lesson.title,
-          sub: 'Learn. Practise. Grow.',
-          body: 'Đọc các ví dụ, ghi lại từ mới và thử đặt câu của riêng bạn. Dùng tab Thảo luận để đặt câu hỏi cho giảng viên.',
-          examples: [
-            'Learning a little every day makes a difference.',
-            'I practise English with my friends.',
-            'What did you learn today?',
-          ],
-        });
-  const video = files.current.get('video-' + courseId + '-' + lesson.id);
-  const quizResult = state.quizResults[courseId + '-' + lesson.id];
-  const quizPassed =
-    quizResult &&
-    (quizResult.percentage >= 70 || quizResult.score / (quizResult.total || 10) >= 0.7);
-  const done = state.completed[courseId]?.includes(lesson.id) || Boolean(quizPassed);
+    (course.id === 'foundations' && lessonCopy[lesson.id] ? lessonCopy[lesson.id] : null);
+  const copy = staticCopy || {
+    en: saved?.title || lesson.title,
+    sub: 'Learn. Practise. Grow.',
+    body:
+      saved?.body ||
+      'Đọc các ví dụ, ghi lại từ mới và thử đặt câu của riêng bạn. Dùng tab Thảo luận để đặt câu hỏi cho giảng viên.',
+    examples: [],
+  };
+  const videoSrc = saved?.videoUrl ? fileUrl(saved.videoUrl) : '';
+  const done = state.completed[courseId]?.includes(lesson.id);
 
-  useEffect(() => {
-    if (quizPassed && !state.completed[courseId]?.includes(lesson.id)) {
-      update((previous) => ({
-        completed: {
-          ...previous.completed,
-          [courseId]: [...new Set([...(previous.completed[courseId] || []), lesson.id])].sort(
-            (a, b) => a - b,
-          ),
-        },
-      }));
+  async function complete() {
+    if (pending) return;
+    setPending(true);
+    try {
+      await learningApi.complete(courseId, lesson.id);
+      await refresh('progress');
+      notify('Đã ghi nhận hoàn thành bài học.');
+    } catch (error) {
+      notify(error.message, 'danger');
+    } finally {
+      setPending(false);
     }
-  }, [quizPassed, courseId, lesson.id, state.completed, update]);
-
-  const hasQuiz =
-    state.courseSettings?.[courseId]?.hasQuiz !== false &&
-    state.questionEdits[courseId]?.length !== 0;
-  const discussions = state.discussions.filter(
-    (item) => item.courseId === courseId && item.lessonId === lesson.id && !item.hidden,
-  );
-  function complete() {
-    // TODO(API_PROGRESS): Gửi courseId/lessonId tới BE và nhận tiến độ đã xác nhận trước khi update.
-    update((previous) => ({
-      completed: {
-        ...previous.completed,
-        [courseId]: [...new Set([...(previous.completed[courseId] || []), lesson.id])].sort(
-          (a, b) => a - b,
-        ),
-      },
-    }));
-    notify('Đã ghi nhận hoàn thành bài học.');
   }
   function download() {
-    const blob = new Blob([lesson.title + '\n\n' + copy.body + '\n\n' + copy.examples.join('\n')], {
-      type: 'text/plain;charset=utf-8',
-    });
+    const text = [
+      copy.en || lesson.title,
+      copy.body,
+      ...(copy.examples || []),
+      copy.practice ? 'Practice: ' + copy.practice : '',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
@@ -175,48 +164,58 @@ export function Lesson() {
     anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  function ask(event) {
-    // TODO(API_DISCUSSIONS): Nối gửi câu hỏi và form báo cáo cuối Lesson; BE cấp id/tác giả.
-    // DiscussionReply bên Instructor đang sửa reply và tạo notification trong cùng cache demo.
+  async function ask(event) {
     event.preventDefault();
-    if (!question.trim()) return;
-    update((previous) => ({
-      discussions: [
-        ...previous.discussions,
-        {
-          id: crypto.randomUUID(),
-          userId: previous.session.userId,
-          name: previous.profile.name,
-          text: question.trim(),
-          reply: '',
-          courseId,
-          lessonId: lesson.id,
-        },
-      ],
-    }));
-    setQuestion('');
-    notify('Câu hỏi đã được thêm vào thảo luận.');
+    if (!question.trim() || pending) return;
+    setPending(true);
+    try {
+      await learningApi.ask(courseId, lesson.id, question.trim());
+      setQuestion('');
+      discussions.reload();
+      notify('Câu hỏi đã được gửi tới giảng viên.');
+    } catch (error) {
+      notify(error.message, 'danger');
+    } finally {
+      setPending(false);
+    }
   }
+  async function sendReport(event) {
+    event.preventDefault();
+    try {
+      await learningApi.report({
+        title: reason,
+        context: 'Thảo luận tại ' + lesson.title,
+        content: report.text,
+        postId: report.id,
+      });
+      setReport(null);
+      notify('Đã gửi báo cáo để quản trị viên xem xét.');
+    } catch (error) {
+      notify(error.message, 'danger');
+    }
+  }
+  const posts = discussions.data || [];
   return (
     <>
       <BackLink to={'/courses/' + courseId}>{course.title}</BackLink>
-      <Heading
-        title={edited?.title || lesson.title}
-        description={'Bài ' + lesson.id + ' · ' + course.title}
-      />
+      <Heading title={lesson.title} description={'Bài ' + lesson.id + ' · ' + course.title} />
       <div className="two-column learning-columns">
         <div className="stack">
-          {video ? (
-            <video className="lesson-video" src={video.url} controls preload="metadata">
+          {videoSrc ? (
+            <video className="lesson-video" src={videoSrc} controls preload="metadata">
               <track kind="captions" label="Phụ đề chưa được cung cấp" />
             </video>
           ) : (
-            <LessonSlides key={courseId + lesson.id} lesson={lesson} copy={copy} />
+            <LessonSlides
+              key={courseId + lesson.id}
+              lesson={lesson}
+              copy={{ ...copy, examples: copy.examples?.length ? copy.examples : [copy.sub] }}
+            />
           )}
           <Tabs
             items={[
               { value: 'materials', label: 'Tài liệu' },
-              { value: 'discussion', label: 'Thảo luận' },
+              { value: 'discussion', label: 'Thảo luận' + (posts.length ? ` (${posts.length})` : '') },
               { value: 'practice', label: 'Bài tập' },
             ]}
             value={tab}
@@ -230,7 +229,7 @@ export function Lesson() {
                 {lesson.title} · Tóm tắt.txt
                 <Icon name="arrow-right" />
               </button>
-              <p className="pre-line">{edited?.body || copy.body}</p>
+              <p className="pre-line">{copy.body}</p>
               {copy.objectives && (
                 <ul>
                   {copy.objectives.map((objective) => (
@@ -238,11 +237,13 @@ export function Lesson() {
                   ))}
                 </ul>
               )}
-              <ul className="example-list">
-                {copy.examples.map((text) => (
-                  <li key={text}>{text}</li>
-                ))}
-              </ul>
+              {copy.examples?.length > 0 && (
+                <ul className="example-list">
+                  {copy.examples.map((text) => (
+                    <li key={text}>{text}</li>
+                  ))}
+                </ul>
+              )}
               {copy.practice && (
                 <p>
                   <strong>Practice: </strong>
@@ -255,18 +256,16 @@ export function Lesson() {
                 </a>
               )}
               <div className="actions">
-                <Button onClick={complete} disabled={done} icon={done ? 'circle-check' : 'check'}>
+                <Button
+                  onClick={complete}
+                  disabled={done || pending}
+                  icon={done ? 'circle-check' : 'check'}
+                >
                   {done ? 'Đã hoàn thành' : 'Đánh dấu hoàn thành'}
                 </Button>
-                {hasQuiz ? (
-                  <Button variant="secondary" to={'/quiz/' + courseId + '/' + lesson.id}>
-                    Làm bài kiểm tra
-                  </Button>
-                ) : (
-                  <Button variant="secondary" to={'/assignments/' + courseId}>
-                    Làm bài tập viết
-                  </Button>
-                )}
+                <Button variant="secondary" to={'/quiz/' + courseId + '/' + lesson.id}>
+                  Làm bài kiểm tra
+                </Button>
               </div>
               {lesson.id < course.lessons && (
                 <Button to={'/learn/' + courseId + '/' + (lesson.id + 1)} variant="ghost">
@@ -279,26 +278,32 @@ export function Lesson() {
           {tab === 'discussion' && (
             <Card>
               <h2>Thảo luận bài học</h2>
-              {discussions.map((item) => (
-                <article key={item.id} className="discussion">
-                  <div className="split">
-                    <strong>{item.name}</strong>
-                    <button className="text-link" onClick={() => setReport(item)}>
-                      Báo cáo
-                    </button>
-                  </div>
-                  <p>{item.text}</p>
-                  {item.reply ? (
-                    <div className="teacher-reply">
-                      <Badge>Giảng viên · {item.repliedBy || course.teacher}</Badge>
-                      <p>{item.reply}</p>
+              <RemoteState
+                loading={discussions.loading && !discussions.data}
+                error={discussions.error}
+                onRetry={discussions.reload}
+              >
+                {posts.map((item) => (
+                  <article key={item.id} className="discussion">
+                    <div className="split">
+                      <strong>{item.name}</strong>
+                      <button className="text-link" onClick={() => setReport(item)}>
+                        Báo cáo
+                      </button>
                     </div>
-                  ) : (
-                    <small>Đang chờ giảng viên phản hồi</small>
-                  )}
-                </article>
-              ))}
-              {!discussions.length && <p>Hãy là người đầu tiên đặt câu hỏi về bài học này.</p>}
+                    <p>{item.text}</p>
+                    {item.reply ? (
+                      <div className="teacher-reply">
+                        <Badge>Giảng viên · {item.replyBy || course.teacher}</Badge>
+                        <p>{item.reply}</p>
+                      </div>
+                    ) : (
+                      <small>Đang chờ giảng viên phản hồi</small>
+                    )}
+                  </article>
+                ))}
+                {!posts.length && <p>Hãy là người đầu tiên đặt câu hỏi về bài học này.</p>}
+              </RemoteState>
               <form className="stack" onSubmit={ask}>
                 <Field
                   as="textarea"
@@ -310,7 +315,7 @@ export function Lesson() {
                   onChange={(event) => setQuestion(event.target.value)}
                   placeholder="Bạn muốn hiểu rõ phần nào?"
                 />
-                <Button type="submit" disabled={!question.trim()}>
+                <Button type="submit" disabled={!question.trim() || pending}>
                   Gửi câu hỏi
                 </Button>
               </form>
@@ -319,27 +324,11 @@ export function Lesson() {
           {tab === 'practice' && (
             <Card>
               <h2>Áp dụng kiến thức</h2>
-              {hasQuiz ? (
-                <>
-                  <p>Luyện tập với câu hỏi trắc nghiệm và bài tập viết thực hành.</p>
-                  <Button to={'/quiz/' + courseId + '/' + lesson.id}>
-                    Làm quiz · {(state.questionEdits[courseId] || quizQuestions).length} câu hỏi
-                  </Button>
-                  <Button to={'/assignments/' + courseId} variant="secondary">
-                    Writing: {state.assignmentEdits[courseId]?.title || defaultAssignment.title}
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <p>
-                    Khóa học này tập trung rèn luyện kỹ năng viết qua bài tập tự luận Writing. Hãy
-                    làm bài tập và nộp để nhận phản hồi chi tiết từ giảng viên.
-                  </p>
-                  <Button to={'/assignments/' + courseId}>
-                    Writing: {state.assignmentEdits[courseId]?.title || defaultAssignment.title}
-                  </Button>
-                </>
-              )}
+              <p>Luyện tập với câu hỏi trắc nghiệm và bài tập viết thực hành.</p>
+              <Button to={'/quiz/' + courseId + '/' + lesson.id}>Làm quiz của bài này</Button>
+              <Button to={'/assignments/' + courseId} variant="secondary">
+                Bài tập viết của khóa
+              </Button>
             </Card>
           )}
         </div>
@@ -350,30 +339,7 @@ export function Lesson() {
         />
       </div>
       <Modal open={Boolean(report)} title="Báo cáo nội dung" onClose={() => setReport(null)}>
-        <form
-          className="stack"
-          onSubmit={(event) => {
-            event.preventDefault();
-            update((previous) => ({
-              reports: [
-                {
-                  id: 'RP-' + crypto.randomUUID().slice(0, 6),
-                  title: reason,
-                  context: 'Thảo luận tại ' + lesson.title,
-                  content: report.text,
-                  reporter: previous.profile.name,
-                  postId: report.id,
-                  status: 'pending',
-                  note: '',
-                  createdAt: new Date().toISOString(),
-                },
-                ...previous.reports,
-              ],
-            }));
-            setReport(null);
-            notify('Đã gửi báo cáo để quản trị viên xem xét.');
-          }}
-        >
+        <form className="stack" onSubmit={sendReport}>
           <Field
             label="Lý do báo cáo"
             as="select"
@@ -397,34 +363,24 @@ export function Lesson() {
   );
 }
 
+// Questions come from the API WITHOUT answers; the server grades and returns the review.
 export function Quiz({ placement = false }) {
   const { courseId = 'placement', lessonId = '0' } = useParams();
-  const { state, update, notify } = useStore();
+  const { state, update, notify, refresh } = useStore();
   const navigate = useNavigate();
   const key = courseId + '-' + lessonId;
   const course = state.courses.find((c) => c.id === courseId);
-  const questions = placement
-    ? placementQuestions
-    : state.questionEdits[courseId] ||
-      getLessonContent(courseId, Number(lessonId))?.questions ||
-      quizQuestions;
-  const answers = placement ? state.placementDraft : state.quizDrafts[key] || {};
+  const remote = useRemote(
+    () => (placement ? assessmentsApi.placement() : assessmentsApi.lessonQuiz(courseId, lessonId)),
+    [placement, courseId, lessonId],
+  );
+  const questions = remote.data?.questions || [];
+  const answers = (placement ? state.placementDraft : state.quizDrafts[key]) || {};
   const [index, setIndex] = useState(0);
   const [confirm, setConfirm] = useState(false);
+  const [pending, setPending] = useState(false);
   const question = questions[index];
   const answered = questions.filter((q) => answers[q.id] !== undefined).length;
-  const hasQuiz =
-    placement ||
-    (state.courseSettings?.[courseId]?.hasQuiz !== false &&
-      state.questionEdits[courseId]?.length !== 0);
-  if (!placement && !hasQuiz)
-    return (
-      <Empty
-        title="Khóa học không có bài kiểm tra trắc nghiệm"
-        description="Khóa học này tập trung đánh giá qua bài tập tự luận Writing."
-        action={<Button to={'/assignments/' + courseId}>Đến bài tập tự luận</Button>}
-      />
-    );
   if (
     !placement &&
     (!course ||
@@ -439,6 +395,8 @@ export function Quiz({ placement = false }) {
         action={<Button to="/my-courses">Khóa học của tôi</Button>}
       />
     );
+  if (remote.loading || remote.error)
+    return <RemoteState loading={remote.loading} error={remote.error} onRetry={remote.reload} />;
   if (!question)
     return (
       <Empty
@@ -461,72 +419,48 @@ export function Quiz({ placement = false }) {
           },
     );
   }
-  function submit() {
-    // TODO(API_QUIZ): Gửi answers theo questionId; nhận attemptId, score, total và quyền xem lời giải.
-    // Không gửi score tự tính làm điểm thật; nối cả placement và luồng QuizResult/làm lại.
-    const total = questions.length || 20;
-    const correctCount = scoreAnswers(questions, answers);
-    const percentage = Math.round((correctCount / total) * 100);
-    const score10 = Math.round((correctCount / total) * 10 * 10) / 10;
-    let level = 'A1';
-    if (percentage > 80) level = 'B2';
-    else if (percentage >= 60) level = 'B1';
-    else if (percentage >= 40) level = 'A2';
-    else level = 'A1';
-
-    const result = {
-      id: crypto.randomUUID(),
-      courseId,
-      lessonId,
-      title: placement
-        ? 'Kiểm tra đầu vào'
-        : (getLessonContent(courseId, Number(lessonId))?.en || 'Present Simple') + ' Quiz',
-      answers,
-      questions,
-      score: correctCount,
-      score10,
-      percentage,
-      level: placement ? level : undefined,
-      total,
-      createdAt: new Date().toISOString(),
-    };
-
-    const passed = percentage >= 70;
-    const numLessonId = Number(lessonId);
-
-    update((previous) => {
-      const nextCompleted =
-        !placement && passed && numLessonId > 0
-          ? {
-              ...previous.completed,
-              [courseId]: [...new Set([...(previous.completed[courseId] || []), numLessonId])].sort(
-                (a, b) => a - b,
-              ),
-            }
-          : previous.completed;
-
-      return placement
-        ? {
-            placement: result,
-            placementDraft: {},
-            profile: { ...previous.profile, level },
-          }
-        : {
-            quizResults: { ...previous.quizResults, [key]: result },
-            completed: nextCompleted,
-          };
-    });
-    navigate(placement ? '/placement/result' : '/quiz/' + courseId + '/' + lessonId + '/result');
-    notify(
-      !placement && passed
-        ? 'Đã nộp bài, đạt yêu cầu và tự động hoàn thành bài học!'
-        : 'Đã nộp bài và lưu kết quả của bạn.',
-    );
+  async function submit() {
+    if (pending) return;
+    setPending(true);
+    try {
+      if (placement) {
+        const result = await assessmentsApi.submitPlacement(answers);
+        update((previous) => ({
+          placement: toPlacement({ ...result, answers }, result.details),
+          placementDraft: {},
+          profile: { ...previous.profile, level: result.level },
+        }));
+        navigate('/placement/result');
+        notify('Đã nộp bài. Trình độ của bạn: ' + result.level);
+      } else {
+        const result = await assessmentsApi.submitLessonQuiz(courseId, lessonId, answers);
+        const lessonTitle = getLessons(course).find((l) => l.id === Number(lessonId))?.title;
+        update((previous) => ({
+          quizResults: {
+            ...previous.quizResults,
+            [key]: toQuizResult({ ...result, id: key, courseId, lessonId }, lessonTitle + ' · Quiz'),
+          },
+          quizDrafts: { ...previous.quizDrafts, [key]: {} },
+        }));
+        await refresh('progress');
+        navigate('/quiz/' + courseId + '/' + lessonId + '/result');
+        notify(
+          result.passed
+            ? 'Đã nộp bài, đạt yêu cầu và tự động hoàn thành bài học!'
+            : 'Đã nộp bài và lưu kết quả của bạn.',
+        );
+      }
+    } catch (error) {
+      notify(error.message, 'danger');
+    } finally {
+      setPending(false);
+      setConfirm(false);
+    }
   }
   return (
     <>
       <Heading
-        title={placement ? 'Kiểm tra đầu vào' : 'Luyện tập: Present Simple'}
+        title={placement ? 'Kiểm tra đầu vào' : 'Luyện tập'}
         description={
           placement
             ? 'Cùng tìm điểm bắt đầu phù hợp với bạn.'
@@ -540,6 +474,7 @@ export function Quiz({ placement = false }) {
       <Card className="quiz-card">
         <Badge>
           {placement ? 'KIỂM TRA ĐẦU VÀO' : 'LUYỆN TẬP'} · Câu {index + 1} / {questions.length}
+          {placement && question.band ? ' · Mức ' + question.band : ''}
         </Badge>
         <fieldset className="choice-list">
           <legend>
@@ -590,7 +525,7 @@ export function Quiz({ placement = false }) {
           </button>
         ))}
       </div>
-      <small>Câu trả lời được giữ trên trình duyệt khi bạn chuyển câu.</small>
+      <small>Câu trả lời được giữ trên trình duyệt khi bạn chuyển câu. Máy chủ chấm điểm khi nộp.</small>
       <Modal open={confirm} title="Nộp bài kiểm tra?" onClose={() => setConfirm(false)}>
         <p>
           Bạn đã trả lời {answered} / {questions.length} câu.{' '}
@@ -602,12 +537,41 @@ export function Quiz({ placement = false }) {
           <Button variant="secondary" onClick={() => setConfirm(false)}>
             Kiểm tra lại
           </Button>
-          <Button onClick={submit}>Xác nhận nộp bài</Button>
+          <Button onClick={submit} disabled={pending}>
+            {pending ? 'Đang chấm…' : 'Xác nhận nộp bài'}
+          </Button>
         </div>
       </Modal>
     </>
   );
 }
+
+const LEVEL_COPY = {
+  B2: {
+    title: 'Xuất sắc! Bạn đạt trình độ B2 (Nâng cao)',
+    note: 'Trung cao cấp / Nâng cao',
+    body: 'Với trình độ B2, bạn được miễn toàn bộ điều kiện tiên quyết.',
+    next: 'Hệ thống ưu tiên các khóa Nâng cao và Luyện thi phù hợp mục tiêu của bạn.',
+  },
+  B1: {
+    title: 'Rất tốt! Bạn đạt trình độ B1 (Trung cấp)',
+    note: 'Trung cấp (Miễn tiên quyết cấp Cơ bản)',
+    body: 'Với trình độ B1, bạn được miễn điều kiện tiên quyết cấp Cơ bản và có thể bắt đầu ngay các khóa Trung cấp.',
+    next: 'Bạn không cần học lại khóa nền tảng; lộ trình đã được cập nhật.',
+  },
+  A2: {
+    title: 'Khá tốt! Bạn đạt trình độ A2 (Sơ cấp)',
+    note: 'Sơ cấp (Elementary)',
+    body: 'Bạn đã có phản xạ ngữ pháp cơ bản. Lộ trình sẽ giúp bạn củng cố các kỹ năng còn yếu.',
+    next: 'Bắt đầu với các khóa Cơ bản phù hợp mục tiêu, sau đó lên Trung cấp.',
+  },
+  A1: {
+    title: 'Điểm khởi đầu! Trình độ A1 (Cơ bản)',
+    note: 'Mới bắt đầu / Căn bản',
+    body: 'Bạn nên bắt đầu từ các khóa nền tảng để xây dựng ngữ pháp và phát âm chuẩn từ đầu.',
+    next: 'Bắt đầu với English Foundations, sau đó tiếp tục theo lộ trình được đề xuất.',
+  },
+};
 
 export function QuizResult({ placement = false }) {
   const { courseId, lessonId } = useParams();
@@ -632,35 +596,14 @@ export function QuizResult({ placement = false }) {
     );
   const total = result.total || 20;
   const correct = result.score;
-  const percentage =
-    result.percentage !== undefined ? result.percentage : Math.round((correct / total) * 100);
-  const score10 =
-    result.score10 !== undefined ? result.score10 : Math.round((correct / total) * 10 * 10) / 10;
-  let level = result.level || state.profile?.level;
-  if (!level) {
-    if (percentage > 80) level = 'B2';
-    else if (percentage >= 60) level = 'B1';
-    else if (percentage >= 40) level = 'A2';
-    else level = 'A1';
-  }
-  const strong = placement ? percentage >= 60 : result.score / result.total >= 0.7;
-
-  useEffect(() => {
-    if (!placement && strong && lessonId) {
-      const numLessonId = Number(lessonId);
-      if (numLessonId > 0 && !state.completed[courseId]?.includes(numLessonId)) {
-        update((previous) => ({
-          completed: {
-            ...previous.completed,
-            [courseId]: [...new Set([...(previous.completed[courseId] || []), numLessonId])].sort(
-              (a, b) => a - b,
-            ),
-          },
-        }));
-      }
-    }
-  }, [placement, strong, courseId, lessonId, state.completed, update]);
-
+  const percentage = result.percentage ?? Math.round((correct / total) * 100);
+  const score10 = result.score10 ?? Math.round((correct / total) * 100) / 10;
+  const level = result.level || state.profile?.level || 'A1';
+  const copy = LEVEL_COPY[level] || LEVEL_COPY.A1;
+  const strong = placement ? percentage >= 60 : percentage >= 70;
+  const course = placement ? null : state.courses.find((c) => c.id === courseId);
+  const lessonIds = course ? getLessons(course).map((l) => l.id) : [];
+  const nextLessonId = lessonIds[lessonIds.indexOf(Number(lessonId)) + 1] || null;
   function reset() {
     update((previous) =>
       placement ? { placementDraft: {} } : { quizDrafts: { ...previous.quizDrafts, [key]: {} } },
@@ -669,14 +612,13 @@ export function QuizResult({ placement = false }) {
   return (
     <>
       <Heading
-        title={placement ? 'Kết quả Đánh giá Năng lực Đầu vào' : 'Bạn đã hoàn thành bài kiểm tra!'}
+        title={placement ? 'Kết quả kiểm tra đầu vào' : 'Bạn đã hoàn thành bài kiểm tra!'}
         description={
           placement
             ? 'Kết quả phân loại trình độ CEFR và đề xuất lộ trình học tập cá nhân hóa.'
             : 'Xem lại câu trả lời và tiếp tục tiến bộ.'
         }
       />
-
       {placement && (
         <div className="metrics" style={{ marginBottom: '1.5rem' }}>
           <Metric
@@ -689,27 +631,14 @@ export function QuizResult({ placement = false }) {
             value={`${percentage}%`}
             note={percentage >= 60 ? 'Đạt chuẩn năng lực mục tiêu' : 'Cần củng cố nền tảng thêm'}
           />
-          <Metric
-            label="Xếp loại trình độ (Level)"
-            value={`CEFR ${level}`}
-            note={
-              level === 'B2'
-                ? 'Trung cao cấp / Nâng cao'
-                : level === 'B1'
-                  ? 'Trung cấp (Miễn tiên quyết)'
-                  : level === 'A2'
-                    ? 'Sơ cấp (Elementary)'
-                    : 'Mới bắt đầu / Căn bản'
-            }
-          />
+          <Metric label="Xếp loại trình độ" value={`CEFR ${level}`} note={copy.note} />
         </div>
       )}
-
       <Card className="result-card">
         <div className="score-circle">
           <strong>
-            {placement ? `${percentage}%` : result.score}
-            <span>{placement ? '' : ` / ${result.total}`}</span>
+            {placement ? `${percentage}%` : correct}
+            <span>{placement ? '' : ` / ${total}`}</span>
           </strong>
           <small>{placement ? 'Mức hoàn thành' : 'Câu trả lời đúng'}</small>
         </div>
@@ -718,57 +647,96 @@ export function QuizResult({ placement = false }) {
             {placement
               ? `XẾP LỚP: TRÌNH ĐỘ CEFR ${level}`
               : strong
-                ? 'NẮM BÀI KHÁ TỐT'
-                : 'TIẾP TỤC CỐ GẮNG'}
+                ? 'ĐẠT · BÀI HỌC ĐÃ HOÀN THÀNH'
+                : 'CHƯA ĐẠT 70% · HÃY THỬ LẠI'}
           </Badge>
-          <h2>
-            {placement
-              ? level === 'B2'
-                ? 'Xuất sắc! Bạn đạt trình độ B2 (Nâng cao)'
-                : level === 'B1'
-                  ? 'Rất tốt! Bạn đạt trình độ B1 (Trung cấp)'
-                  : level === 'A2'
-                    ? 'Khá tốt! Bạn đạt trình độ A2 (Sơ cấp)'
-                    : 'Điểm khởi đầu! Trình độ A1 (Cơ bản)'
-              : strong
-                ? 'Bạn đang tiến bộ rất tốt'
-                : 'Củng cố nền tảng'}
-          </h2>
+          <h2>{placement ? copy.title : strong ? 'Bạn đang tiến bộ rất tốt' : 'Củng cố nền tảng'}</h2>
           <p>
             {placement
-              ? level === 'B2'
-                ? `Bạn đạt ${percentage}% mức hoàn thành (${score10}/10 điểm). Với trình độ B2, bạn được tự động mở khóa toàn bộ các khóa học trên hệ thống và miễn toàn bộ điều kiện tiên quyết.`
-                : level === 'B1'
-                  ? `Bạn đạt ${percentage}% mức hoàn thành (${score10}/10 điểm). Với trình độ B1, bạn được tự động miễn điều kiện tiên quyết cấp Cơ bản và có thể bắt đầu học ngay các khóa Trung cấp.`
-                  : level === 'A2'
-                    ? `Bạn đạt ${percentage}% mức hoàn thành (${score10}/10 điểm). Bạn đã có phản xạ ngữ pháp cơ bản. Hệ thống đã chuẩn bị lộ trình phù hợp giúp bạn củng cố kiến thức vững chắc.`
-                    : `Bạn đạt ${percentage}% mức hoàn thành (${score10}/10 điểm). Bạn nên bắt đầu từ khóa học Nền tảng (English Foundations) để xây dựng ngữ pháp và phát âm chuẩn từ đầu.`
+              ? `Bạn đạt ${percentage}% (${score10}/10 điểm). ${copy.body}`
               : strong
-                ? 'Bạn đã hiểu các cấu trúc cơ bản. Hãy áp dụng kiến thức vào bài tập thực hành.'
-                : 'Mỗi lần luyện tập giúp bạn hiểu rõ hơn. Xem lại cách chia động từ và thử đặt câu của riêng mình.'}
+                ? 'Bạn đã hiểu các cấu trúc chính. Hãy áp dụng kiến thức vào bài tập thực hành.'
+                : 'Mỗi lần luyện tập giúp bạn hiểu rõ hơn. Xem lại giải thích rồi thử lại.'}
           </p>
         </div>
       </Card>
+      {placement && result.bands && (
+        <Card>
+          <h2>Kết quả theo mức</h2>
+          <p className="small">
+            Đạt một mức khi đúng ít nhất 3/5 câu ở mức đó và ở tất cả các mức thấp hơn.
+          </p>
+          <div className="score-bars">
+            {Object.entries(result.bands).map(([band, b]) => (
+              <div className="score-bar" key={band}>
+                <span>
+                  {band} {b.passed ? '✓' : '✗'}
+                </span>
+                <span className="score-bar-track">
+                  <span
+                    className={'score-bar-fill ' + (b.passed ? '' : 'baseline')}
+                    style={{ width: (b.correct / b.total) * 100 + '%' }}
+                  />
+                </span>
+                <small>
+                  {b.correct}/{b.total}
+                </small>
+              </div>
+            ))}
+          </div>
+          {result.skills && (
+            <>
+              <h3>Theo kỹ năng</h3>
+              <div className="score-bars">
+                {Object.entries(result.skills).map(([skill, s]) => (
+                  <div className="score-bar" key={skill}>
+                    <span>{skill}</span>
+                    <span className="score-bar-track">
+                      <span className="score-bar-fill" style={{ width: (s.correct / s.total) * 100 + '%' }} />
+                    </span>
+                    <small>
+                      {s.correct}/{s.total}
+                    </small>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </Card>
+      )}
       {placement && (
         <Notice
-          title={`Lộ trình học tập phù hợp với cấp độ CEFR ${level} đã sẵn sàng`}
+          title={`Lộ trình phù hợp với trình độ ${level} đã sẵn sàng`}
           icon="route"
           tone={level === 'B2' || level === 'B1' ? 'success' : 'primary'}
         >
-          {level === 'B2'
-            ? 'Hệ thống đã mở khóa toàn bộ các môn học Nâng cao và Luyện thi. Bạn có thể bấm "Xem lộ trình của tôi" để bắt đầu học ngay.'
-            : level === 'B1'
-              ? 'Hệ thống đã mở khóa các môn học Đọc hiểu và Luyện thi nền tảng. Bạn không cần phải học lại khóa ngữ pháp cơ bản.'
-              : 'Bắt đầu với khóa English Foundations để xây chắc nền móng, sau đó tiếp tục với Everyday English.'}
+          {copy.next} Gợi ý khóa học cũng dùng điểm từng kỹ năng (ngữ pháp, từ vựng, đọc hiểu, viết)
+          của bài kiểm tra này.
         </Notice>
       )}
-      <div className="actions">
-        <Button to={placement ? '/path' : '/assignments/' + courseId}>
-          {placement ? 'Xem lộ trình của tôi' : 'Tiếp tục bài tập'}
-        </Button>
-        <Button variant="secondary" onClick={() => setReview(!review)}>
-          {review ? 'Thu gọn câu trả lời' : 'Xem lại câu trả lời'}
-        </Button>
+            <div className="actions">
+        {placement ? (
+          <Button to="/path">Xem lộ trình của tôi</Button>
+        ) : !strong ? (
+          <Button to={'/learn/' + courseId + '/' + lessonId}>Ôn lại bài học</Button>
+        ) : nextLessonId ? (
+          <Button to={'/learn/' + courseId + '/' + nextLessonId}>
+            Học bài tiếp theo
+            <Icon name="arrow-right" />
+          </Button>
+        ) : (
+          <Button to={'/assignments/' + courseId}>Làm bài viết cuối khóa</Button>
+        )}
+        {!placement && (
+          <Button variant="secondary" to={'/learn/' + courseId + '/' + lessonId}>
+            Quay lại bài học
+          </Button>
+        )}
+        {result.details && (
+          <Button variant="secondary" onClick={() => setReview(!review)}>
+            {review ? 'Thu gọn câu trả lời' : 'Xem lại câu trả lời'}
+          </Button>
+        )}
         <Button
           variant="ghost"
           to={placement ? '/placement/test' : '/quiz/' + courseId + '/' + lessonId}
@@ -777,45 +745,48 @@ export function QuizResult({ placement = false }) {
           Làm lại
         </Button>
       </div>
-      {review && (
+      {review && result.details && (
         <div className="stack">
-          {result.questions.map((question, index) => {
-            const correct = result.answers[question.id] === question.answer;
-            return (
-              <Card key={question.id}>
-                <div className="split">
-                  <h3>
-                    Câu {index + 1}. {question.prompt}
-                  </h3>
-                  <Badge tone={correct ? 'success' : 'danger'}>
-                    {correct ? 'Đúng' : 'Chưa đúng'}
-                  </Badge>
-                </div>
-                <p>Bạn chọn: {question.options[result.answers[question.id]] || 'Chưa trả lời'}</p>
-                <Notice tone="success" title={'Đáp án: ' + question.options[question.answer]}>
-                  {question.explanation}
-                </Notice>
-              </Card>
-            );
-          })}
+          {result.details.map((item, index) => (
+            <Card key={item.questionId}>
+              <div className="split">
+                <h3>
+                  Câu {index + 1}. {item.prompt}
+                </h3>
+                <Badge tone={item.isCorrect ? 'success' : 'danger'}>
+                  {item.isCorrect ? 'Đúng' : 'Chưa đúng'}
+                </Badge>
+              </div>
+              <p>
+                Bạn chọn:{' '}
+                {item.yourAnswer !== null && item.yourAnswer !== undefined
+                  ? item.options[item.yourAnswer]
+                  : 'Chưa trả lời'}
+              </p>
+              <Notice tone="success" title={'Đáp án: ' + item.options[item.correctAnswer]}>
+                {item.explanation}
+              </Notice>
+            </Card>
+          ))}
         </div>
       )}
     </>
   );
 }
 
+// Upload the file first (POST /api/files), then create the submission that references it.
 export function Assignment() {
   const { courseId } = useParams();
-  const { state, update, keepFile, notify } = useStore();
-  const assignment = state.assignmentEdits[courseId] || defaultAssignment;
+  const { state, notify, refresh } = useStore();
   const [file, setFile] = useState(null);
   const [error, setError] = useFormError();
   const [note, setNote] = useState('');
   const [replacing, setReplacing] = useState(false);
+  const [pending, setPending] = useState(false);
+  const remote = useRemote(() => assessmentsApi.assignment(courseId), [courseId]);
+  const assignment = remote.data;
   const course = state.courses.find((c) => c.id === courseId && c.status === 'published');
-  const submission = state.submissions.find(
-    (s) => s.courseId === courseId && s.userId === state.session.userId,
-  );
+  const submission = state.submissions.find((s) => s.courseId === courseId);
   if (!course || !state.enrolled.includes(courseId))
     return (
       <Empty
@@ -824,41 +795,38 @@ export function Assignment() {
         action={<Button to="/courses">Khám phá khóa học</Button>}
       />
     );
+  if (!assignment)
+    return <RemoteState loading={remote.loading} error={remote.error} onRetry={remote.reload} />;
   function select(event) {
     const next = event.target.files?.[0];
     const message = validateUpload(next);
     setError(message);
     setFile(message ? null : next);
   }
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault();
     const message = validateUpload(file);
     if (message) return setError(message);
-    // TODO(API_SUBMISSIONS): Upload file rồi lưu bài nộp ở BE; chỉ xóa file/form sau khi thành công.
-    // Demo giữ 1 bài nộp mỗi học viên/course và nộp lại ghi đè cùng id; xem EXTEND(ASSESSMENTS).
-    const id = submission?.id || crypto.randomUUID();
-    keepFile(id, file);
-    const next = {
-      id,
-      userId: state.session.userId,
-      name: state.profile.name,
-      title: assignment.title,
-      courseId,
-      filename: file.name,
-      size: file.size,
-      text: note,
-      isLocalUpload: true,
-      createdAt: new Date().toISOString(),
-      status: 'pending',
-      score: '',
-      feedback: '',
-    };
-    update((previous) => ({
-      submissions: [next, ...previous.submissions.filter((s) => s.id !== id)],
-    }));
-    setFile(null);
-    setReplacing(false);
-    notify('Đã nộp bài trong bản dùng thử. Bạn có thể xem bài ở tài khoản Giảng viên.');
+    if (pending) return;
+    setPending(true);
+    try {
+      const stored = await uploadFile(file, 'submission');
+      await assessmentsApi.submitAssignment(courseId, assignment.id, {
+        title: assignment.title,
+        filename: stored.filename,
+        fileUrl: stored.url,
+        text: note,
+      });
+      await refresh('submissions');
+      setFile(null);
+      setNote('');
+      setReplacing(false);
+      notify('Đã nộp bài. Giảng viên sẽ chấm và phản hồi.');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setPending(false);
+    }
   }
   return (
     <>
@@ -875,13 +843,15 @@ export function Assignment() {
           <h3>Yêu cầu</h3>
           <ul className="plain-list">
             <li>Độ dài: 100–150 từ</li>
-            <li>Sử dụng ít nhất 5 động từ</li>
+            <li>Nộp tệp PDF hoặc DOCX, tối đa 10 MB</li>
             <li>Kiểm tra cách chia động từ và dấu câu</li>
           </ul>
-          <div className="subtle-panel">
-            <strong>Hạn nộp: {formatDate(assignment.due)}</strong>
-            <p>Đánh giá: nội dung, ngữ pháp và từ vựng.</p>
-          </div>
+          {assignment.due && (
+            <div className="subtle-panel">
+              <strong>Hạn nộp: {formatDate(assignment.due)}</strong>
+              <p>Đánh giá: nội dung, ngữ pháp và từ vựng. Nộp sau hạn sẽ được đánh dấu nộp muộn.</p>
+            </div>
+          )}
         </Card>
         <Card>
           <h2>Bài làm của bạn</h2>
@@ -890,11 +860,25 @@ export function Assignment() {
               <Notice
                 tone={submission.status === 'graded' ? 'success' : 'primary'}
                 title={
-                  submission.status === 'graded' ? 'Bài tập đã được chấm' : 'Đã nộp bài · Chờ chấm'
+                  submission.status === 'graded'
+                    ? 'Bài tập đã được chấm'
+                    : 'Đã nộp bài · Chờ chấm' + (submission.late ? ' (nộp muộn)' : '')
                 }
               >
                 {submission.filename} · {formatDate(submission.createdAt)}
               </Notice>
+              {submission.fileUrl && (
+                <Button
+                  variant="ghost"
+                  onClick={() =>
+                    openProtectedFile(submission.fileUrl, submission.filename).catch((err) =>
+                      notify(err.message, 'danger'),
+                    )
+                  }
+                >
+                  Mở tệp đã nộp
+                </Button>
+              )}
               {submission.status === 'graded' && (
                 <>
                   <div className="assignment-grade">
@@ -908,7 +892,7 @@ export function Assignment() {
               <Button variant="secondary" onClick={() => setReplacing(true)}>
                 Nộp lại bài
               </Button>
-              <small>Nộp lại sẽ thay thế bài làm và điểm hiện tại.</small>
+              <small>Nộp lại sẽ tạo một bài nộp mới để giảng viên chấm.</small>
             </>
           ) : (
             <form className="stack" onSubmit={submit}>
@@ -931,8 +915,8 @@ export function Assignment() {
                 value={note}
                 onChange={(event) => setNote(event.target.value)}
               />
-              <Button type="submit" disabled={!file}>
-                Nộp bài
+              <Button type="submit" disabled={!file || pending}>
+                {pending ? 'Đang tải lên…' : 'Nộp bài'}
               </Button>
               {replacing && (
                 <Button
@@ -947,10 +931,6 @@ export function Assignment() {
               )}
             </form>
           )}
-          <small>
-            Bản dùng thử lưu tên tệp. Nội dung tệp chỉ xem được trong phiên hiện tại; chọn lại tệp
-            sau khi tải lại trang.
-          </small>
         </Card>
       </div>
     </>

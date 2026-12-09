@@ -171,7 +171,7 @@ export async function createCourse(data, user) {
       title: data.title.trim(),
       description: data.description.trim(),
       level: data.level || 'Cơ bản',
-      category: data.category || 'Giao tiếp',
+      category: data.category || 'Ngữ pháp',
       hours: Number(data.hours) || 0,
       lessonsCount: 0,
       teacher: data.teacher || user?.name || 'Giảng viên',

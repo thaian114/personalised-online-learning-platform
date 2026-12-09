@@ -1,5 +1,77 @@
 # Luma English Platform — Backend API Service
 
+> **Cập nhật 12/2026 (integration pass).** Mọi route nằm dưới `/api`. Xác thực bằng Bearer token
+> HS256 có chữ ký và hạn dùng (`src/backend/lib/token.js`); người dùng được đọc lại từ DB ở mỗi
+> request. Header `x-user-id`/`x-user-role` **chỉ** được chấp nhận khi `NODE_ENV=test`.
+> Danh sách endpoint hiện tại (sinh từ các controller):
+
+| Module | Method | Path | Access |
+|---|---|---|---|
+| admin | GET | `/api/admin/courses/stats` | admin |
+| admin | GET | `/api/admin/stats` | admin |
+| admin | GET | `/api/admin/courses` | admin |
+| admin | PUT | `/api/admin/courses/:id/status` | admin |
+| assessments | GET | `/api/courses/:id/lessons/:lessonId/quiz` | public |
+| assessments | POST | `/api/courses/:id/lessons/:lessonId/quiz/submit` | logged in |
+| assessments | GET | `/api/placement/test` | public |
+| assessments | POST | `/api/placement/submit` | logged in |
+| assessments | POST | `/api/courses/:id/assignments/:assignmentId/submit` | logged in |
+| assessments | GET | `/api/courses/:id/assignment` | public |
+| assessments | PUT | `/api/instructor/courses/:id/assignment` | instructor, admin |
+| assessments | GET | `/api/instructor/courses/:id/lessons/:lessonId/quiz` | instructor, admin |
+| assessments | PUT | `/api/instructor/courses/:id/lessons/:lessonId/quiz` | instructor, admin |
+| assessments | GET | `/api/me/quiz-results` | logged in |
+| assessments | GET | `/api/me/submissions` | logged in |
+| assessments | GET | `/api/instructor/submissions` | instructor, admin |
+| assessments | PUT | `/api/instructor/submissions/:id/grade` | instructor, admin |
+| courses | GET | `/api/courses` | public |
+| courses | GET | `/api/courses/:id` | public |
+| courses | GET | `/api/instructor/courses` | instructor, admin |
+| courses | POST | `/api/instructor/courses` | instructor, admin |
+| courses | PUT | `/api/instructor/courses/:id` | instructor, admin |
+| courses | DELETE | `/api/instructor/courses/:id` | instructor, admin |
+| courses | POST | `/api/instructor/courses/:id/lessons` | instructor, admin |
+| courses | PUT | `/api/instructor/courses/:id/lessons/:lessonId` | instructor, admin |
+| courses | DELETE | `/api/instructor/courses/:id/lessons/:lessonId` | instructor, admin |
+| enrollment | POST | `/api/courses/:id/enroll` | logged in |
+| enrollment | DELETE | `/api/courses/:id/unenroll` | logged in |
+| enrollment | GET | `/api/me/enrollments` | logged in |
+| enrollment | POST | `/api/courses/:id/lessons/:lessonId/complete` | logged in |
+| enrollment | GET | `/api/me/progress` | logged in |
+| files | POST | `/api/files` | logged in |
+| files | GET | `/api/files/:id` | lesson video: public link · others: owner/staff |
+| interaction | GET | `/api/courses/:id/lessons/:lessonId/discussions` | logged in |
+| interaction | POST | `/api/courses/:id/lessons/:lessonId/discussions` | logged in |
+| interaction | GET | `/api/instructor/discussions` | instructor, admin |
+| interaction | PUT | `/api/instructor/discussions/:id/reply` | instructor, admin |
+| interaction | POST | `/api/reports` | logged in |
+| interaction | GET | `/api/admin/reports` | admin |
+| interaction | PATCH | `/api/admin/reports/:id` | admin |
+| interaction | GET | `/api/admin/logs` | admin |
+| interaction | GET | `/api/instructor/analytics` | instructor, admin |
+| path | GET | `/api/path/me` | logged in |
+| path | GET | `/api/recommendations` | logged in |
+| path | POST | `/api/recommendations/events` | logged in |
+| path | GET | `/api/recommendations/benchmark` | logged in |
+| path | GET | `/api/admin/recommendations/online` | admin |
+| users | POST | `/api/auth/register` | public |
+| users | POST | `/api/auth/login` | public |
+| users | POST | `/api/auth/demo` | public |
+| users | POST | `/api/auth/logout` | logged in |
+| users | GET | `/api/me/profile` | logged in |
+| users | PUT | `/api/me/profile` | logged in |
+| users | PUT | `/api/me/goal` | logged in |
+| users | PUT | `/api/me/notifications/read-all` | logged in |
+| users | PUT | `/api/me/notifications/:id/read` | admin |
+| users | GET | `/api/admin/users/:id` | admin |
+
+Mô-đun mới: `interaction/` (thảo luận, báo cáo, nhật ký, analytics giảng viên), `files/` (upload),
+`path/recommender.core.js` + `path/evaluation.js` (thuật toán gợi ý thuần và đánh giá offline).
+Các phần bên dưới là tài liệu gốc của giai đoạn interim; khi mâu thuẫn, bảng trên là đúng.
+
+---
+
+
 Tài liệu kỹ thuật và hướng dẫn vận hành hệ thống máy chủ Backend cho nền tảng học trực tuyến **Luma English** (Phục vụ đồ án môn **CO3103 – Đồ án tổng hợp**, Khoa Khoa học & Kỹ thuật Máy tính — Trường Đại học Bách Khoa, ĐHQG-HCM).
 
 ---
