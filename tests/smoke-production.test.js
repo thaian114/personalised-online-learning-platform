@@ -213,3 +213,22 @@ test('makes no write requests other than demo login', async () => {
     assert.doesNotMatch(c.url, /log=1/);
   }
 });
+
+test('workflow is manual-only and passes inputs safely', async () => {
+  const { readFileSync } = await import('node:fs');
+  const yml = readFileSync(
+    new URL('../.github/workflows/smoke-production.yml', import.meta.url),
+    'utf8',
+  );
+  assert.match(yml, /workflow_dispatch:/);
+  assert.match(yml, /base_url:/);
+  assert.match(yml, /default: 'https:\/\/luma-english\.onrender\.com'/);
+  assert.match(yml, /SMOKE_BASE_URL: \$\{\{ inputs\.base_url \}\}/);
+  assert.match(yml, /METRICS_TOKEN: \$\{\{ secrets\.METRICS_TOKEN \}\}/);
+  assert.match(yml, /permissions:\s*\n\s*contents: read/);
+  assert.doesNotMatch(yml, /schedule:/);
+  // Inputs reach the script through env only, never interpolated into a shell line.
+  for (const line of yml.split('\n').filter((l) => /^\s*(-\s*)?run:/.test(l))) {
+    assert.doesNotMatch(line, /\$\{\{/, line);
+  }
+});
