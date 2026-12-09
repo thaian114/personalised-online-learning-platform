@@ -46,11 +46,6 @@ docker run -d -p 5000:5000 -e JWT_SECRET=$(openssl rand -hex 32) -v luma-data:/d
 
 Or locally: `JWT_SECRET=$(openssl rand -hex 32) docker compose up --build` → http://localhost:5000.
 
-## Option 3 — frontend on Vercel, API elsewhere
-
-Build the frontend with `VITE_API_URL=https://<api-host>/api` and set `CORS_ORIGIN=https://<frontend-host>`
-on the API. `vercel.json` already provides the SPA rewrite. Option 1 is simpler (one URL, no CORS).
-
 ## Local development
 
 ```sh

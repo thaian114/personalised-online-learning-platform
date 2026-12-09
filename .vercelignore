@@ -1,6 +1,0 @@
-dist/
-tests/
-test-results/
-playwright-report/
-*.log
-.env*
