@@ -51,13 +51,14 @@ export async function runSmoke(baseUrl, options = {}) {
     }
   }
 
-  function record(name, reply, ok, detail) {
+  function record(name, reply, ok, detail, failDetail = 'unexpected response') {
     results.push({
       name,
       ok,
       status: reply.status,
       ms: Math.round(reply.ms),
-      detail: reply.error || (!ok && reply.parseError) || detail,
+      // A failed check never shows the message meant for success.
+      detail: reply.error || (ok ? detail : reply.parseError || failDetail),
     });
     return ok;
   }
@@ -81,7 +82,7 @@ export async function runSmoke(baseUrl, options = {}) {
     : health.data
       ? `status ${health.data.status}, database ${health.data.database}`
       : `no healthy reply within ${Math.round(wakeTimeoutMs / 1000)} s`;
-  if (!record('health', health, healthy, healthDetail)) return { ok: false, results };
+  if (!record('health', health, healthy, healthDetail, healthDetail)) return { ok: false, results };
 
   // 2. Frontend and public catalogue.
   const home = await call('/', { expectJson: false });
@@ -120,7 +121,7 @@ export async function runSmoke(baseUrl, options = {}) {
     'student:recommendations',
     '/api/recommendations?limit=3',
     tokens.student,
-    (d) => Array.isArray(d.data) && d.data.length > 0,
+    (d) => Array.isArray(d.data?.recommendations) && d.data.recommendations.length > 0,
     'personalised list returned',
   );
   await read('instructor:analytics', '/api/instructor/analytics', tokens.instructor);

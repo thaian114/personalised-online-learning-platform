@@ -24,7 +24,9 @@ function fakeDeployment(overrides = {}) {
       return json({ success: true, token: TOKENS[role] });
     },
     'GET /api/me/enrollments': () => json({ success: true, data: [] }),
-    'GET /api/recommendations': () => json({ success: true, data: [{ id: 'foundations' }] }),
+    // Real shape (checked against the deployment): data.recommendations.
+    'GET /api/recommendations': () =>
+      json({ success: true, data: { recommendations: [{ id: 'foundations' }], meta: {} } }),
     'GET /api/instructor/analytics': () => json({ success: true, data: [] }),
     'GET /api/admin/stats': (init) =>
       init.headers?.Authorization === `Bearer ${TOKENS.admin}`
@@ -86,6 +88,7 @@ test('database down fails health and skips the rest', async () => {
   assert.equal(results.length, 1);
   assert.equal(results[0].name, 'health');
   assert.equal(results[0].ok, false);
+  assert.match(results[0].detail, /database unavailable/);
 });
 
 test('cold start: retries 503 html until healthy', async () => {
@@ -231,4 +234,14 @@ test('workflow is manual-only and passes inputs safely', async () => {
   for (const line of yml.split('\n').filter((l) => /^\s*(-\s*)?run:/.test(l))) {
     assert.doesNotMatch(line, /\$\{\{/, line);
   }
+});
+
+test('a failed check does not print its success message', async () => {
+  const { fetchImpl } = fakeDeployment({
+    'GET /api/recommendations': () => json({ success: true, data: { recommendations: [] } }),
+  });
+  const { results } = await runSmoke(BASE, { fetchImpl, ...fast });
+  const recs = results.find((r) => r.name === 'student:recommendations');
+  assert.equal(recs.ok, false);
+  assert.match(recs.detail, /unexpected response/);
 });
