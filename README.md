@@ -32,6 +32,29 @@ Docker: `JWT_SECRET=$(openssl rand -hex 32) docker compose up --build` → http:
 > Windows + Prisma 5: nếu `db push` báo không mở được file, tạo file rỗng trước:
 > `node -e "require('fs').closeSync(require('fs').openSync('src/backend/prisma/dev.db','a'))"`
 
+## Bản triển khai (Deployment)
+
+**URL:** https://luma-english.onrender.com — đăng nhập bằng các tài khoản dùng thử bên dưới
+(hoặc nút "Khám phá với tài khoản mẫu" trên trang đăng nhập).
+
+Kiểm tra bản đang chạy (chỉ đọc, không thay đổi dữ liệu demo):
+
+```sh
+npm run smoke:prod          # health + giao diện + đăng nhập 3 vai trò + phân quyền + metrics
+```
+
+Hoặc trên GitHub: **Actions → Production smoke → Run workflow**. Kết quả từng lần chạy được lưu
+lại làm minh chứng. Chi tiết: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#verify-a-deployment).
+
+Giới hạn của gói Render miễn phí:
+
+- Không có ổ đĩa lưu trữ: mỗi lần deploy hoặc restart, database được tạo lại và seed dữ liệu mẫu từ đầu
+  (dữ liệu tạo thử và file upload sẽ mất).
+- Dịch vụ ngủ sau khoảng 15 phút không có truy cập; lần mở đầu tiên mất 30–60 giây.
+  **Chạy workflow "Production smoke" khoảng 5 phút trước buổi demo** để đánh thức và kiểm tra hệ thống.
+
+Log, metrics (`/api/metrics`, cần `METRICS_TOKEN`) và Sentry: [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md).
+
 ## Tài khoản dùng thử (mật khẩu `Demo@123`)
 
 | Vai trò | Email | Hồ sơ cho demo cá nhân hóa |
