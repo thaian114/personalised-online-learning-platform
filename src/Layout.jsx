@@ -141,16 +141,16 @@ export function Layout({ focus = false }) {
             ) : (
               <>
                 <form onSubmit={searchSubmit} className="global-search" role="search">
-                  <Icon name="search" />
+                  <button className="global-search-button" type="submit" aria-label="Tìm">
+                    <Icon name="search" />
+                  </button>
                   <input
+                    type="search"
                     aria-label="Tìm kiếm trên nền tảng"
                     placeholder="Tìm kiếm…"
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
                   />
-                  <button className="sr-only" type="submit">
-                    Tìm
-                  </button>
                 </form>
                 <div className="notification-link">
                   <IconButton

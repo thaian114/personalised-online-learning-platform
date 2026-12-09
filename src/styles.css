@@ -761,6 +761,24 @@ progress::-moz-progress-bar {
   background: none;
   color: var(--ink);
 }
+.global-search-button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.global-search-button:hover,
+.global-search-button:focus-visible {
+  color: var(--primary);
+  background: var(--primary-soft);
+}
 .notification-link {
   position: relative;
 }
