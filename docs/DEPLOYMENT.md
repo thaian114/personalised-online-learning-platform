@@ -56,11 +56,41 @@ npm run server:dev   # :5000
 npm run dev          # :5173, proxies /api to :5000
 ```
 
+## Verify a deployment
+
+`scripts/smoke-production.mjs` checks a live deployment without changing its data: it only sends
+`GET` requests plus `POST /api/auth/demo` (demo login by role, no password).
+
+```powershell
+npm run smoke:prod                                          # https://luma-english.onrender.com
+$env:SMOKE_BASE_URL='http://localhost:5000'; npm run smoke:prod
+$env:METRICS_TOKEN='<token from the Render dashboard>'; npm run smoke:prod
+```
+
+On GitHub: **Actions → Production smoke → Run workflow** (optionally change the URL). GitHub shows
+the button once the workflow file is on the default branch. To let it read metrics, add the token as
+repository secret `METRICS_TOKEN` (Settings → Secrets and variables → Actions). Never commit the token.
+
+| Check | What it proves |
+| --- | --- |
+| `health` | API and database answer; waits up to 90 s for a sleeping free-plan service |
+| `frontend` | The built React app is served at `/` |
+| `courses` | The seeded catalogue is reachable |
+| `login:student/instructor/admin` | Token signing works for every role |
+| `student:enrollments`, `student:recommendations` | Learner data and the personalised recommender respond (called without `log=1`, so no impression is counted in the online CTR) |
+| `instructor:analytics`, `admin:stats` | Role-specific APIs respond |
+| `access-control` | A learner token gets 403 on an admin API |
+| `metrics` | `/api/metrics` is protected (401 without token) or readable with `METRICS_TOKEN` |
+
+Each line prints the HTTP status and latency; the exit code is non-zero if any check fails. The first
+request after idle includes Render's cold start, so a slow `health` line is expected.
+
 ## Before the demo
 
-- `curl https://<host>/api/health` → `{"status":"ok","database":"ok"}`
+- Run the **Production smoke** workflow about 5 minutes before presenting: it wakes the service and
+  confirms every role works.
 - Log in as each role; check `/evaluation` loads.
-- Record the deployed commit and URL in the weekly Google Doc.
+- Record the deployed commit and URL in the weekly Google Doc and the final report.
 
 ## Rollback
 
