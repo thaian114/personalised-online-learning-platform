@@ -1,0 +1,36 @@
+# Read-only smoke check of a live deployment. Run it from the Actions tab
+# ("Production smoke" → Run workflow) a few minutes before a demo: it also wakes a
+# sleeping Render free-plan service. Optional repository secret METRICS_TOKEN lets it
+# read /api/metrics as well.
+name: Production smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: Deployment URL to check
+        required: true
+        default: 'https://luma-english.onrender.com'
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.14.0
+
+      # The script has no dependencies, so no npm install is needed.
+      - name: Check the deployment
+        env:
+          SMOKE_BASE_URL: ${{ inputs.base_url }}
+          METRICS_TOKEN: ${{ secrets.METRICS_TOKEN }}
+        run: node scripts/smoke-production.mjs

@@ -34,6 +34,27 @@ Disabled by default: with no DSN nothing is initialised and no data leaves the s
 - Frontend: set `VITE_SENTRY_DSN` **at build time**. The SDK is loaded as a separate lazy chunk only in that case, so default builds ship no tracking code. Render errors caught by the app's `ErrorBoundary` are reported with the React component stack.
 - `sendDefaultPii` is `false` on both sides: no IP addresses, cookies or request bodies are sent. The DSN must belong to a team-owned Sentry project, not a personal account the lecturer cannot access.
 
+### Enable Sentry on Render (team checklist)
+
+1. Create a **team-owned** Sentry organisation and one project (platform: Node.js; a React project is
+   optional). Invite every team member so nobody depends on one personal account.
+2. Copy the project's DSN. In the Render dashboard → service `luma-english` → **Environment**, set
+   `SENTRY_DSN` to it (`SENTRY_ENVIRONMENT` is already `render` from `render.yaml`). Saving triggers a redeploy.
+3. Confirm: `GET /api/metrics` with the `x-metrics-token` header now reports `"errorTracking": "sentry"`,
+   and the Render log shows `Sentry error tracking enabled` at startup.
+4. Evidence for the report without touching production data: run the API locally with the same DSN and
+   a broken database path, then request the catalogue:
+   ```powershell
+   $env:SENTRY_DSN='<dsn>'; $env:SENTRY_ENVIRONMENT='local-test'; $env:DATABASE_URL='file:./missing/dir/x.db'
+   npm run server
+   # second terminal: Invoke-WebRequest http://localhost:5000/api/courses   → HTTP 500
+   ```
+   Screenshot the Sentry issue (tags `request_id`, route) next to the matching JSON log line with the same
+   request id.
+5. Frontend errors need `VITE_SENTRY_DSN` **at build time**. The Dockerfile does not forward it as a build
+   argument yet, so on Render only backend errors are reported unless an `ARG VITE_SENTRY_DSN` line is added
+   before `npm run build`.
+
 ## Metrics
 
 `GET /api/metrics` returns JSON:
