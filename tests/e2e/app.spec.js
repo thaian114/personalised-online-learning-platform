@@ -70,8 +70,8 @@ test('recommendations differ per learner profile and explain themselves', async 
   expect(lan.join(' ')).toMatch(/IELTS|Academic|Exam/);
 
   await page.getByRole('button', { name: /Vì sao gợi ý khóa này/ }).first().click();
-  await expect(page.getByRole('dialog')).toContainText('Đóng góp của từng yếu tố');
-  await expect(page.getByRole('dialog')).toContainText('Mục tiêu');
+  await expect(page.getByRole('dialog')).toContainText('Điểm phù hợp');
+  await expect(page.getByRole('dialog')).toContainText('mục tiêu');
 });
 
 test('learner completes a lesson and a server-graded quiz; result survives reload', async ({ page }) => {
