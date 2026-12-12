@@ -63,7 +63,6 @@ async function main() {
         hours: c.hours,
         lessonsCount: c.lessons,
         teacher: c.teacher,
-        learners: c.learners,
         status: c.status,
         outcomes: JSON.stringify(c.outcomes || []),
         reason: c.reason || null,
@@ -80,7 +79,6 @@ async function main() {
         hours: c.hours,
         lessonsCount: c.lessons,
         teacher: c.teacher,
-        learners: c.learners,
         status: c.status,
         outcomes: JSON.stringify(c.outcomes || []),
         reason: c.reason || null,
@@ -301,6 +299,14 @@ async function main() {
 
   // 10. Discussions, reports and audit log (spec 4.5 / 4.6)
   await seedInteraction(initialState);
+
+  // Learner counts come from real enrolments only (no hand-written numbers), for every course,
+  // including courses instructors created after the first seed.
+  for (const c of await prisma.course.findMany({ select: { id: true } })) {
+    const learners = await prisma.enrollment.count({ where: { courseId: c.id } });
+    await prisma.course.update({ where: { id: c.id }, data: { learners } });
+  }
+  console.log('✅ Synced course learner counts with enrolments');
 
   console.log('🎉 Seeding finished successfully!');
 }
