@@ -4,7 +4,7 @@ import { Guard, HomeRedirect, Layout } from './Layout';
 import { StoreProvider } from './store';
 import { reportError } from './monitoring';
 import { Button, Empty } from './components';
-import { Auth, Goals, Notifications, PlacementIntro, Profile } from './pages/Account';
+import { Auth, ForgotPassword, Goals, Notifications, PlacementIntro, Profile } from './pages/Account';
 import {
   Catalog,
   CourseDetail,
@@ -60,6 +60,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<HomeRedirect />} />
             <Route path="/login" element={<Auth key="login" />} />
+            <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/register" element={<Auth register key="register" />} />
             <Route element={<Guard />}>
               <Route element={<Layout />}>

@@ -16,9 +16,38 @@ import {
   SoundToggle,
 } from '../components';
 import { goals, notificationsFor, roleHome, roles } from '../data';
-import { notificationsApi, profileApi } from '../api';
+import { auth, notificationsApi, profileApi } from '../api';
 import { useFormError, useStore } from '../store';
 import { FormError } from '../feedback';
+
+function AuthStory() {
+  return (
+    <aside className="auth-story">
+      <strong>luma english</strong>
+      <div className="auth-story-content">
+        <h1>
+          Học đúng hướng.
+          <br />
+          Tiến bộ mỗi ngày.
+        </h1>
+        <p>
+          Mục tiêu của bạn. Nhịp độ của bạn.
+          <br />
+          Một lộ trình dành riêng cho bạn.
+        </p>
+        <ol>
+          {['Chọn mục tiêu', 'Khám phá trình độ', 'Bắt đầu lộ trình'].map((text, index) => (
+            <li key={text}>
+              <span>{String(index + 1).padStart(2, '0')}</span>
+              {text}
+            </li>
+          ))}
+        </ol>
+      </div>
+      <small>DATH 261 · Personalized English learning</small>
+    </aside>
+  );
+}
 
 // Login / register / demo login all go through the backend; the token is stored by the Store.
 export function Auth({ register = false }) {
@@ -78,30 +107,7 @@ export function Auth({ register = false }) {
   }
   return (
     <div className="auth-layout">
-      <aside className="auth-story">
-        <strong>luma english</strong>
-        <div className="auth-story-content">
-          <h1>
-            Học đúng hướng.
-            <br />
-            Tiến bộ mỗi ngày.
-          </h1>
-          <p>
-            Mục tiêu của bạn. Nhịp độ của bạn.
-            <br />
-            Một lộ trình dành riêng cho bạn.
-          </p>
-          <ol>
-            {['Chọn mục tiêu', 'Khám phá trình độ', 'Bắt đầu lộ trình'].map((text, index) => (
-              <li key={text}>
-                <span>{String(index + 1).padStart(2, '0')}</span>
-                {text}
-              </li>
-            ))}
-          </ol>
-        </div>
-        <small>DATH 261 · Personalized English learning</small>
-      </aside>
+      <AuthStory />
       <main className="auth-area">
         <Card className="auth-card">
           <div className="auth-brand-row">
@@ -160,6 +166,11 @@ export function Auth({ register = false }) {
                 onChange={set('confirm')}
               />
             )}
+            {!register && (
+              <Link className="text-link small" to="/forgot-password">
+                Quên mật khẩu?
+              </Link>
+            )}
             <FormError error={error} />
             <Button type="submit" className="full" disabled={pending}>
               {pending ? 'Đang xử lý…' : register ? 'Tạo tài khoản' : 'Đăng nhập'}
@@ -192,6 +203,128 @@ export function Auth({ register = false }) {
               </small>
             </div>
           )}
+        </Card>
+      </main>
+    </div>
+  );
+}
+
+// Recovery without email: admins are notified, verify the person and hand over a one-time code.
+export function ForgotPassword() {
+  const { notify } = useStore();
+  const navigate = useNavigate();
+  const [hasCode, setHasCode] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [form, setForm] = useState({ email: '', code: '', password: '', confirm: '' });
+  const [error, setError] = useFormError();
+  const [pending, setPending] = useState(false);
+  const set = (key) => (event) => setForm({ ...form, [key]: event.target.value });
+  async function submit(event) {
+    event.preventDefault();
+    if (pending) return;
+    if (hasCode && form.password !== form.confirm)
+      return setError('Mật khẩu nhập lại chưa khớp.');
+    setPending(true);
+    setError('');
+    try {
+      if (hasCode) {
+        await auth.resetPassword(form);
+        navigate('/login');
+        notify('Đã đặt mật khẩu mới. Hãy đăng nhập lại.');
+      } else {
+        await auth.forgotPassword(form.email);
+        setSent(true);
+        setHasCode(true);
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <div className="auth-layout">
+      <AuthStory />
+      <main className="auth-area">
+        <Card className="auth-card">
+          <div className="auth-brand-row">
+            <Brand />
+            <SoundToggle />
+          </div>
+          <Heading
+            title={hasCode ? 'Đặt mật khẩu mới' : 'Quên mật khẩu'}
+            description={
+              hasCode
+                ? 'Nhập mã do quản trị viên cấp. Mã dùng một lần và có hạn 15 phút.'
+                : 'Gửi yêu cầu, quản trị viên sẽ xác minh và cấp cho bạn một mã đặt lại.'
+            }
+          />
+          {sent && (
+            <Notice title="Đã gửi yêu cầu">
+              Nếu email này có tài khoản, quản trị viên đã nhận được thông báo. Hãy liên hệ để nhận
+              mã.
+            </Notice>
+          )}
+          <form onSubmit={submit} className="stack">
+            <Field
+              label="Địa chỉ email"
+              type="email"
+              autoComplete="email"
+              required
+              value={form.email}
+              onChange={set('email')}
+            />
+            {hasCode && (
+              <>
+                <Field
+                  label="Mã đặt lại"
+                  autoComplete="one-time-code"
+                  required
+                  placeholder="ABCD-2345"
+                  value={form.code}
+                  onChange={set('code')}
+                />
+                <Field
+                  label="Mật khẩu mới"
+                  type="password"
+                  autoComplete="new-password"
+                  required
+                  minLength={8}
+                  help="Ít nhất 8 ký tự."
+                  value={form.password}
+                  onChange={set('password')}
+                />
+                <Field
+                  label="Nhập lại mật khẩu mới"
+                  type="password"
+                  autoComplete="new-password"
+                  required
+                  value={form.confirm}
+                  onChange={set('confirm')}
+                />
+              </>
+            )}
+            <FormError error={error} />
+            <Button type="submit" className="full" disabled={pending}>
+              {pending ? 'Đang xử lý…' : hasCode ? 'Đặt mật khẩu mới' : 'Gửi yêu cầu'}
+            </Button>
+            <Button
+              variant="ghost"
+              disabled={pending}
+              onClick={() => {
+                setError('');
+                setSent(false);
+                setHasCode(!hasCode);
+              }}
+            >
+              {hasCode ? 'Gửi lại yêu cầu' : 'Tôi đã có mã'}
+            </Button>
+          </form>
+          <p className="small">
+            <Link className="text-link" to="/login">
+              Quay lại đăng nhập
+            </Link>
+          </p>
         </Card>
       </main>
     </div>
