@@ -14,6 +14,8 @@ test('a learner recovers a forgotten password with a code from an admin', async 
 
   await page.goto('/login');
   await page.getByRole('link', { name: 'Quên mật khẩu?', exact: true }).click();
+  // Both pages have an email field with the same label: wait until the login page is gone.
+  await expect(page.getByRole('heading', { name: 'Quên mật khẩu', exact: true })).toBeVisible();
   await page.getByLabel('Địa chỉ email', { exact: true }).fill(email);
   await page.getByRole('button', { name: 'Gửi yêu cầu', exact: true }).click();
   await expect(page.getByLabel('Mã đặt lại', { exact: true })).toBeVisible();
@@ -39,6 +41,7 @@ test('a learner recovers a forgotten password with a code from an admin', async 
   await page.getByLabel('Mã đặt lại', { exact: true }).fill(code);
   await page.getByRole('button', { name: 'Đặt mật khẩu mới', exact: true }).click();
   await expect(page).toHaveURL(/login/);
+  await expect(page.getByRole('button', { name: 'Đăng nhập', exact: true })).toBeVisible();
 
   await page.getByLabel('Địa chỉ email', { exact: true }).fill(email);
   await page.getByLabel('Mật khẩu', { exact: true }).fill('Remembered@2');
