@@ -265,6 +265,20 @@ test('11. ⚠️ UNENROLL & PROGRESS PRESERVATION: DELETE /courses/:id/unenroll 
   assert.equal(progressJson.data.percentages[prereqCourseId], 100);
 });
 
+test('12. Course learner counts always equal the real number of enrolments', async () => {
+  const countOf = async (id) => (await prisma.course.findUnique({ where: { id } })).learners;
+  const real = (id) => prisma.enrollment.count({ where: { courseId: id } });
+
+  // After unenrolling in test 11 the prerequisite course has no learners left.
+  assert.equal(await countOf(prereqCourseId), await real(prereqCourseId));
+  // The dependent course has exactly the one enrolment from test 9.
+  assert.equal(await countOf(dependentCourseId), 1);
+
+  // Seeded courses: the stored count matches the Enrollment table, not hand-written numbers.
+  const seeded = await prisma.course.findMany({ where: { id: { in: ['foundations', 'ielts-prep'] } } });
+  for (const course of seeded) assert.equal(course.learners, await real(course.id));
+});
+
 test('13. 🎓 PLACEMENT EXEMPTION: Student with B1/B2 level bypasses prerequisite and enrolls successfully', async () => {
   const b2StudentId = `b2-student-${Date.now()}`;
   await prisma.user.create({
