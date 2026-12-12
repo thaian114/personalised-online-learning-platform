@@ -7,6 +7,16 @@ import prisma from '../../db/prisma.js';
  * Enroll student into a course
  * Enforces 100% completion of prerequisite course before allowing enrollment
  */
+/**
+ * Course.learners is a cached count of real enrolments, recomputed after every change so it can
+ * never drift from the Enrollment table (used by course lists, statistics and popularity).
+ */
+export async function syncLearnerCount(courseId) {
+  const learners = await prisma.enrollment.count({ where: { courseId } });
+  await prisma.course.update({ where: { id: courseId }, data: { learners } });
+  return learners;
+}
+
 export async function enrollCourse(userId, courseId) {
   // Verify course exists
   const course = await prisma.course.findUnique({
@@ -101,11 +111,7 @@ export async function enrollCourse(userId, courseId) {
     },
   });
 
-  // Increment course learners count
-  await prisma.course.update({
-    where: { id: courseId },
-    data: { learners: { increment: 1 } },
-  });
+  await syncLearnerCount(courseId);
 
   return {
     success: true,
@@ -138,15 +144,7 @@ export async function unenrollCourse(userId, courseId) {
     },
   });
 
-  // Decrement learners count
-  const course = await prisma.course.findUnique({ where: { id: courseId } });
-  if (course) {
-    const newCount = Math.max(0, (course.learners || 1) - 1);
-    await prisma.course.update({
-      where: { id: courseId },
-      data: { learners: newCount },
-    });
-  }
+  await syncLearnerCount(courseId);
 
   return {
     success: true,
