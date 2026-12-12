@@ -18,9 +18,13 @@ export async function authenticate(req, res, next) {
       if (payload) {
         const user = await prisma.user.findUnique({
           where: { id: payload.id },
-          select: { id: true, role: true, name: true, email: true, active: true },
+          select: { id: true, role: true, name: true, email: true, active: true, passwordChangedAt: true },
         });
-        if (user && user.active) {
+        // Sessions opened before a password reset end there.
+        const changedAt = user?.passwordChangedAt
+          ? Math.floor(user.passwordChangedAt.getTime() / 1000)
+          : 0;
+        if (user && user.active && payload.iat >= changedAt) {
           req.user = { id: user.id, role: user.role, name: user.name, email: user.email };
         }
       }

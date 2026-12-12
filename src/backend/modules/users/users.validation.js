@@ -82,6 +82,21 @@ export function validateLoginPayload(data = {}) {
 }
 
 /**
+ * Validate password recovery payload (POST /api/auth/reset-password)
+ */
+export function validateResetPayload(data) {
+  const errors = [];
+  if (!isValidEmail(data?.email)) errors.push('Vui lòng nhập địa chỉ email hợp lệ.');
+  if (typeof data?.code !== 'string' || !data.code.trim()) errors.push('Vui lòng nhập mã đặt lại.');
+  if (typeof data?.password !== 'string' || data.password.length < 8) {
+    errors.push('Mật khẩu cần ít nhất 8 ký tự.');
+  } else if (data.confirm !== undefined && data.password !== data.confirm) {
+    errors.push('Mật khẩu nhập lại chưa khớp.');
+  }
+  return { isValid: errors.length === 0, errors };
+}
+
+/**
  * Validate user profile update payload (PUT / PATCH /api/me/profile)
  */
 export function validateProfilePayload(data = {}, isUpdate = true) {

@@ -21,6 +21,7 @@ model User {
   goal         String?   @default("Củng cố nền tảng")
   dailyMinutes Int       @default(20)
   active       Boolean   @default(true)
+  passwordChangedAt DateTime? // set by password recovery; older login tokens are rejected
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
@@ -36,6 +37,17 @@ model User {
   reports         Report[]           @relation("ReportReporter")
   recEvents       RecommendationEvent[]
   files           StoredFile[]
+  passwordReset   PasswordReset?
+}
+
+// One pending recovery code per user; kept out of User so it never reaches an API response.
+model PasswordReset {
+  userId    String   @id
+  codeHash  String   // salted scrypt hash, same format as User.password
+  expiresAt DateTime
+  attempts  Int      @default(0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model Course {

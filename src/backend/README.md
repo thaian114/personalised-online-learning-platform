@@ -32,6 +32,8 @@ Access: **Public** — no token; **Auth** — any signed-in user; **Instructor**
 | POST | `/auth/register` | Public | Create a student account |
 | POST | `/auth/login` | Public | Log in with email and password |
 | POST | `/auth/demo` | Public | Log in as the demo account of a role |
+| POST | `/auth/forgot-password` | Public | Ask the administrators for a password reset; the reply is the same whether or not the email exists |
+| POST | `/auth/reset-password` | Public | Set a new password with a one-time code (expires after 15 minutes or 5 wrong attempts) |
 | POST | `/auth/logout` | Public | Log out (the client discards the token) |
 | GET | `/auth/me` | Auth | Current user |
 | GET, PUT | `/me/profile` | Auth | View or update name, email and daily study time |
@@ -124,6 +126,7 @@ The server checks each file's signature, so a file renamed to a different extens
 | --- | --- | --- | --- |
 | GET | `/admin/users` | Admin | Users; `search`, `role`, `status`, `page`, `limit` |
 | GET, PUT | `/admin/users/:id` | Admin | View a user, change role or lock/unlock (admins cannot lock or demote themselves or the last admin) |
+| POST | `/admin/users/:id/reset-code` | Admin | Issue a one-time password reset code (shown once, recorded in the audit log) |
 | GET | `/admin/courses` | Admin | All courses |
 | PUT | `/admin/courses/:id/status` | Admin | Publish, hide or unpublish a course |
 | GET | `/admin/stats` | Admin | Platform statistics: enrolments, completion rate, quiz and assignment results |
