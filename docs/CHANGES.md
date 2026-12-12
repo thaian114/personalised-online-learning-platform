@@ -93,6 +93,14 @@ only on the server. This document lists every change, grouped as in the review c
 
 Evaluation after the change (5 seeds × 1000 simulated learners): NDCG@3 67.6% (proposed) vs 54.4% (rule) vs 35.3% (most popular).
 
+## I. Password recovery (spec 4.1)
+
+Login page → "Quên mật khẩu?" → admins get a notification → an admin issues a one-time code from user
+management → the user sets a new password. There is no email provider and the demo accounts use
+`@example.com`, so the code is handed over by the admin and never shown to the person asking.
+Codes are stored hashed, last 15 minutes, work once and are burned after 5 wrong guesses. A reset
+ends sessions opened before it, and issuing a code is written to the audit log.
+
 ## Not done (team decision needed)
 
 - English UI/data for the demo (spec 8.1.1) — UI text is still Vietnamese.

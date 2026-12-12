@@ -14,6 +14,7 @@ import {
   getAdminUserById,
   updateUserByAdmin,
 } from './users.service.js';
+import { issueResetCode, requestPasswordReset, resetPassword } from './password-reset.service.js';
 import { requireAuth, requireRole } from '../../middleware/auth.js';
 import { writeAudit } from '../../lib/audit.js';
 
@@ -71,6 +72,29 @@ router.post('/auth/demo', async (req, res, next) => {
       profile: result.profile,
       token: result.token,
     });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// POST /api/auth/forgot-password - Ask the admins for a recovery code (same answer for any email)
+router.post('/auth/forgot-password', async (req, res, next) => {
+  try {
+    await requestPasswordReset(req.body);
+    res.json({
+      success: true,
+      message: 'Nếu email này có tài khoản, quản trị viên đã nhận được yêu cầu của bạn.',
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// POST /api/auth/reset-password - Set a new password with a one-time recovery code
+router.post('/auth/reset-password', async (req, res, next) => {
+  try {
+    await resetPassword(req.body);
+    res.json({ success: true, message: 'Đã đặt mật khẩu mới. Hãy đăng nhập lại.' });
   } catch (error) {
     next(error);
   }
@@ -268,5 +292,21 @@ async function handleAdminUpdateUser(req, res, next) {
 
 router.put('/admin/users/:id', requireAuth, requireRole('admin'), handleAdminUpdateUser);
 router.patch('/admin/users/:id', requireAuth, requireRole('admin'), handleAdminUpdateUser);
+
+// POST /api/admin/users/:id/reset-code - Issue a one-time password recovery code
+router.post(
+  '/admin/users/:id/reset-code',
+  requireAuth,
+  requireRole('admin'),
+  async (req, res, next) => {
+    try {
+      const { code, expiresAt, email } = await issueResetCode(req.params.id);
+      await writeAudit(req.user, 'Cấp mã đặt lại mật khẩu', email);
+      res.status(201).json({ success: true, data: { code, expiresAt } });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 export default router;

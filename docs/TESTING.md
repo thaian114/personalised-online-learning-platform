@@ -20,6 +20,7 @@ to use the installed Edge instead of Playwright's Chromium.
 | Requirement | Evidence | Type |
 | --- | --- | --- |
 | Accounts, validation, profiles, notifications | `tests/users.test.js` | API |
+| Password recovery: one-time code, expiry, attempt limit, admin-only, old sessions end, no account disclosure | `tests/password-reset.test.js`, `tests/e2e/password-reset.spec.js` | API, browser |
 | Token signature/expiry, forged & tampered tokens, role from DB, draft visibility | `tests/security.test.js` | API |
 | Course search, publishing, lesson management | `tests/courses.test.js` | API |
 | Prerequisites, enrolment, progress | `tests/domain.test.js`, `tests/enrollment.test.js` | Domain/API |
@@ -37,3 +38,5 @@ to use the installed Edge instead of Playwright's Chromium.
   recommendation→enrolment conversion are logged but need real users.
 - Placement CEFR thresholds are not validated against an external test.
 - No load test or usability study.
+- Password recovery has no email delivery: an admin verifies the person and hands over the code.
+  The public demo lets anyone sign in as the demo admin, so on that deployment anyone can issue codes.

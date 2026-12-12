@@ -124,6 +124,8 @@ export const auth = {
   login: (email, password) => full('/auth/login', { method: 'POST', body: { email, password } }),
   register: (data) => full('/auth/register', { method: 'POST', body: data }),
   demo: (role) => full('/auth/demo', { method: 'POST', body: { role } }),
+  forgotPassword: (email) => full('/auth/forgot-password', { method: 'POST', body: { email } }),
+  resetPassword: (data) => full('/auth/reset-password', { method: 'POST', body: data }),
   me: () => full('/auth/me'),
   logout: () => api.post('/auth/logout').catch(() => null),
 };
@@ -225,6 +227,7 @@ export const staffApi = {
   analytics: (courseId) => api.get('/instructor/analytics' + qs({ courseId })),
   users: () => api.get('/admin/users' + qs({ limit: 1000 })),
   updateUser: (id, data) => api.patch(`/admin/users/${encodeURIComponent(id)}`, data),
+  issueResetCode: (id) => api.post(`/admin/users/${encodeURIComponent(id)}/reset-code`),
   setCourseStatus: (id, status) => api.put(`/admin/courses/${encodeURIComponent(id)}/status`, { status }),
   stats: () => api.get('/admin/stats'),
   reports: () => api.get('/admin/reports' + qs({ status: 'all' })),

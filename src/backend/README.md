@@ -57,6 +57,9 @@
 | users | POST | `/api/auth/register` | public |
 | users | POST | `/api/auth/login` | public |
 | users | POST | `/api/auth/demo` | public |
+| users | POST | `/api/auth/forgot-password` | public |
+| users | POST | `/api/auth/reset-password` | public |
+| users | POST | `/api/admin/users/:id/reset-code` | admin |
 | users | POST | `/api/auth/logout` | logged in |
 | users | GET | `/api/me/profile` | logged in |
 | users | PUT | `/api/me/profile` | logged in |
@@ -229,6 +232,9 @@ Lưu ý về tính tương thích URL: Toàn bộ endpoint của hệ thống đ
 | `POST` | `/api/auth/register` | Public | Đăng ký tài khoản học viên mới. Validate độ dài mật khẩu (>= 8 ký tự), khớp mật khẩu xác nhận, kiểm tra trùng email (409 Conflict). Băm mật khẩu bằng `scrypt` kèm salt 16 bytes. Tự động tạo thông báo chào mừng. |
 | `POST` | `/api/auth/login` | Public | Đăng nhập bằng email và mật khẩu. Xác thực an toàn bằng `crypto.timingSafeEqual`. Trả về JWT Bearer Token và session người dùng. Chặn tài khoản tạm khóa (`active = false`, trả về 403 Forbidden). |
 | `POST` | `/api/auth/demo` | Public | Đăng nhập nhanh theo vai trò (`student`, `instructor`, `admin`) phục vụ chấm điểm và chạy thử nghiệm. |
+| `POST` | `/api/auth/forgot-password` | Public | Gửi yêu cầu đặt lại mật khẩu cho quản trị viên (`email`). Luôn trả lời giống nhau dù email có tồn tại hay không. |
+| `POST` | `/api/auth/reset-password` | Public | Đặt mật khẩu mới bằng mã một lần (`email`, `code`, `password`, `confirm`). Mã hết hạn sau 15 phút hoặc sau 5 lần nhập sai. |
+| `POST` | `/api/admin/users/:id/reset-code` | Admin | Cấp mã đặt lại mật khẩu. Mã chỉ xuất hiện một lần trong phản hồi này; thao tác được ghi vào nhật ký. |
 | `POST` | `/api/auth/logout` | Public | Đăng xuất phiên làm việc hiện tại. |
 | `GET` | `/api/auth/me` | Học viên, Giảng viên, Admin | Lấy thông tin phiên đăng nhập hiện tại từ Bearer Token (`req.user`). |
 | `GET` | `/api/me/profile` | Học viên, Giảng viên, Admin | Lấy hồ sơ cá nhân và kết quả kiểm tra đầu vào (nếu có). |
