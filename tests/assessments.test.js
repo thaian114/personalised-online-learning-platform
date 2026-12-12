@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import app from '../src/backend/app.js';
 import prisma from '../src/backend/db/prisma.js';
-import { placementQuestions } from '../src/data.js';
+import { placementQuestions, quizQuestions } from '../src/data.js';
 
 let server;
 let baseUrl;
@@ -107,26 +107,62 @@ test('1b. Every lesson serves its own quiz (lessons 1 and 5 differ)', async () =
   );
 });
 
-test('2. POST /courses/:id/lessons/:lessonId/quiz/submit - Grade quiz and return explanations', async () => {
-  // Ground truth: q1 answer is 1, q2 is 2, q3 is 1, q4 is 2, q5 is 1, q6 is 2, q7 is 1, q8 is 2, q9 is 2, q10 is 1
-  const answers = {
-    q1: 1, // correct
-    q2: 2, // correct
-    q3: 1, // correct
-    q4: 2, // correct
-    q5: 1, // correct
-    q6: 2, // correct
-    q7: 1, // correct
-    q8: 2, // correct
-    q9: 0, // wrong (correct is 2)
-    q10: 0, // wrong (correct is 1)
-  }; // 8 correct out of 10 = 80%, score 8, passed
+test('1c. Only the writing courses have an end-of-course writing task, each matching its course', async () => {
+  const get = async (id) => (await (await fetch(`${baseUrl}/courses/${id}/assignment`)).json()).data;
+  assert.equal(await get('foundations'), null);
+  assert.equal(await get('reading'), null);
+  const writing = await get('writing');
+  const work = await get('workplace');
+  const academic = await get('academic-writing');
+  assert.match(writing.title, /^Writing Clearly/);
+  assert.match(work.title, /^Writing for Work/);
+  assert.match(academic.title, /^Academic Writing/);
+  assert.equal(new Set([writing.prompt, work.prompt, academic.prompt]).size, 3);
+});
 
-  // A lesson without its own quiz (e.g. newly created by an instructor) uses the shared 10-question bank.
+test('2. A new lesson has no quiz until the instructor writes one', async () => {
+  await prisma.lesson.upsert({
+    where: { courseId_id: { courseId: 'foundations', id: 98 } },
+    update: {},
+    create: { courseId: 'foundations', id: 98, title: 'New lesson', orderIndex: 98 },
+  });
+  const learnerView = await (await fetch(`${baseUrl}/courses/foundations/lessons/98/quiz`)).json();
+  assert.equal(learnerView.data.totalQuestions, 0);
+
+  const editorView = await (
+    await fetch(`${baseUrl}/instructor/courses/foundations/lessons/98/quiz`, { headers: instructorHeaders })
+  ).json();
+  assert.deepEqual(editorView.data, []);
+
+  const submit = await fetch(`${baseUrl}/courses/foundations/lessons/98/quiz/submit`, {
+    method: 'POST',
+    headers: studentHeaders,
+    body: JSON.stringify({ answers: {} }),
+  });
+  assert.equal(submit.status, 400);
+  await prisma.lesson.delete({ where: { courseId_id: { courseId: 'foundations', id: 98 } } });
+});
+
+test('2b. POST /courses/:id/lessons/:lessonId/quiz/submit - Grade an authored quiz and return explanations', async () => {
   await prisma.lesson.upsert({
     where: { courseId_id: { courseId: 'foundations', id: 99 } },
     update: {},
     create: { courseId: 'foundations', id: 99, title: 'Extra practice', orderIndex: 99 },
+  });
+  // The instructor writes a 10-question quiz for the new lesson.
+  const saveRes = await fetch(`${baseUrl}/instructor/courses/foundations/lessons/99/quiz`, {
+    method: 'PUT',
+    headers: instructorHeaders,
+    body: JSON.stringify({ questions: quizQuestions }),
+  });
+  assert.equal(saveRes.status, 200);
+  const saved = (await saveRes.json()).data;
+  assert.equal(saved.length, 10);
+
+  // Answer the first 8 correctly and the last 2 wrongly → 80%, passed.
+  const answers = {};
+  saved.forEach((q, i) => {
+    answers[q.id] = i < 8 ? q.answer : (q.answer + 1) % q.options.length;
   });
   const res = await fetch(`${baseUrl}/courses/foundations/lessons/99/quiz/submit`, {
     method: 'POST',
@@ -143,24 +179,21 @@ test('2. POST /courses/:id/lessons/:lessonId/quiz/submit - Grade quiz and return
   assert.equal(json.data.score, 8);
   assert.equal(json.data.passed, true);
 
-  // Verify details now include explanation and correct answer
-  const detailQ1 = json.data.details.find((d) => d.questionId === 'q1');
-  assert.equal(detailQ1.isCorrect, true);
-  assert.equal(detailQ1.correctAnswer, 1);
-  assert.ok(detailQ1.explanation.length > 0);
+  // Details now include explanation and correct answer
+  const first = json.data.details.find((d) => d.questionId === saved[0].id);
+  assert.equal(first.isCorrect, true);
+  assert.equal(first.correctAnswer, saved[0].answer);
+  assert.ok(first.explanation.length > 0);
 
-  // Verify saved in QuizResult table
-  const saved = await prisma.quizResult.findUnique({
+  // Saved in QuizResult table
+  const result = await prisma.quizResult.findUnique({
     where: {
-      userId_courseId_lessonId: {
-        userId: testStudentId,
-        courseId: 'foundations',
-        lessonId: 99,
-      },
+      userId_courseId_lessonId: { userId: testStudentId, courseId: 'foundations', lessonId: 99 },
     },
   });
-  assert.ok(saved);
-  assert.equal(saved.score, 8);
+  assert.ok(result);
+  assert.equal(result.score, 8);
+  await prisma.question.deleteMany({ where: { courseId: 'foundations', lessonId: 99 } });
   await prisma.lesson.delete({ where: { courseId_id: { courseId: 'foundations', id: 99 } } });
 });
 
@@ -238,16 +271,24 @@ let createdSubmissionId;
 test('6. POST /courses/:id/assignments/:assignmentId/submit - Student submits assignment', async () => {
   // Control the fixture deadline instead of depending on the calendar date.
   await prisma.assignment.update({
-    where: { id: 'asg-foundations-1' },
+    where: { id: 'asg-writing' },
     data: { due: new Date('2000-01-01T00:00:00Z') },
   });
   const payload = {
-    title: 'My Daily Routine Exercise',
-    text: 'Every morning I wake up at 6am. I study English and read books before breakfast.',
-    filename: 'routine-essay.pdf',
+    title: 'Writing Clearly: an opinion paragraph',
+    text: 'In my opinion, phones should stay in our bags during class because they distract students.',
+    filename: 'opinion-paragraph.pdf',
   };
 
-  const res = await fetch(`${baseUrl}/courses/foundations/assignments/asg-foundations-1/submit`, {
+  // A course without a writing task refuses submissions.
+  const none = await fetch(`${baseUrl}/courses/foundations/assignments/asg-foundations/submit`, {
+    method: 'POST',
+    headers: studentHeaders,
+    body: JSON.stringify(payload),
+  });
+  assert.equal(none.status, 404);
+
+  const res = await fetch(`${baseUrl}/courses/writing/assignments/asg-writing/submit`, {
     method: 'POST',
     headers: studentHeaders,
     body: JSON.stringify(payload),
@@ -262,6 +303,31 @@ test('6. POST /courses/:id/assignments/:assignmentId/submit - Student submits as
   assert.equal(json.data.late, true);
 
   createdSubmissionId = json.data.id;
+});
+
+test('6b. Adding a writing task to a course notifies its enrolled learners', async () => {
+  await prisma.enrollment.upsert({
+    where: { userId_courseId: { userId: testStudentId, courseId: 'grammar' } },
+    update: {},
+    create: { userId: testStudentId, courseId: 'grammar' },
+  });
+  const before = await (await fetch(`${baseUrl}/courses/grammar/assignment`)).json();
+  assert.equal(before.data, null);
+
+  const res = await fetch(`${baseUrl}/instructor/courses/grammar/assignment`, {
+    method: 'PUT',
+    headers: instructorHeaders,
+    body: JSON.stringify({ title: 'Grammar in Use: a short story', prompt: 'Write 120 words using the past continuous.' }),
+  });
+  assert.equal(res.status, 200);
+  const after = await (await fetch(`${baseUrl}/courses/grammar/assignment`)).json();
+  assert.equal(after.data.title, 'Grammar in Use: a short story');
+
+  const notes = await prisma.notification.findMany({ where: { userId: testStudentId } });
+  assert.ok(notes.some((n) => n.title.includes('Grammar in Use: a short story') && n.to === '/assignments/grammar'));
+
+  await prisma.assignment.deleteMany({ where: { courseId: 'grammar' } });
+  await prisma.enrollment.deleteMany({ where: { userId: testStudentId, courseId: 'grammar' } });
 });
 
 test('7. GET /instructor/submissions - Student role forbidden, Instructor role allowed', async () => {

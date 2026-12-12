@@ -134,6 +134,7 @@ export function CourseEditor() {
     outcomes: (course?.outcomes || []).join('\n'),
   }));
   const [publish, setPublish] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useFormError();
   if (!isNew && !course)
@@ -181,6 +182,27 @@ export function CourseEditor() {
       setPublish(false);
       notify('Khóa học đã được công khai.');
     } catch (err) {
+      notify(err.message, 'danger');
+    }
+  }
+  async function setVisibility(status) {
+    try {
+      await coursesApi.update(courseId, { status });
+      await refresh('courses');
+      notify(status === 'hidden' ? 'Đã ẩn khóa học khỏi trang Khám phá.' : 'Khóa học đã hiển thị lại.');
+    } catch (err) {
+      notify(err.message, 'danger');
+    }
+  }
+  async function confirmRemove() {
+    try {
+      await coursesApi.remove(courseId);
+      setRemoving(false);
+      await refresh('courses');
+      notify('Đã xóa khóa học.');
+      navigate('/instructor/courses');
+    } catch (err) {
+      setRemoving(false);
       notify(err.message, 'danger');
     }
   }
@@ -294,6 +316,22 @@ export function CourseEditor() {
                 {course.status === 'published' ? 'Đã công khai' : 'Xuất bản khóa học'}
               </Button>
               {course.lessons === 0 && <small>Thêm ít nhất một bài học trước khi xuất bản.</small>}
+              <div className="actions">
+                {course.status === 'hidden' ? (
+                  <Button variant="secondary" onClick={() => setVisibility('published')}>
+                    Hiện lại khóa học
+                  </Button>
+                ) : (
+                  course.status === 'published' && (
+                    <Button variant="secondary" onClick={() => setVisibility('hidden')}>
+                      Ẩn khóa học
+                    </Button>
+                  )
+                )}
+                <Button variant="ghost" onClick={() => setRemoving(true)}>
+                  Xóa khóa học
+                </Button>
+              </div>
             </>
           )}
           {isNew && (
@@ -308,6 +346,18 @@ export function CourseEditor() {
             Kiểm tra thêm
           </Button>
           <Button onClick={confirmPublish}>Xác nhận xuất bản</Button>
+        </div>
+      </Modal>
+      <Modal open={removing} title="Xóa khóa học?" onClose={() => setRemoving(false)}>
+        <p>
+          Khóa học “{course?.title}” cùng toàn bộ bài học, quiz và bài tập sẽ bị xóa vĩnh viễn. Khóa đã
+          có học viên đăng ký thì không xóa được — hãy dùng “Ẩn khóa học” để giữ lịch sử học tập.
+        </p>
+        <div className="actions">
+          <Button variant="secondary" onClick={() => setRemoving(false)}>
+            Hủy
+          </Button>
+          <Button variant="danger" onClick={confirmRemove}>Xóa vĩnh viễn</Button>
         </div>
       </Modal>
     </>
@@ -337,7 +387,6 @@ export function LessonEditor() {
       const lesson = await coursesApi.addLesson(courseId, {
         title: 'Bài học mới ' + (lessons.length + 1),
         minutes: 15,
-        body: 'Thêm nội dung, ví dụ và hướng dẫn thực hành tại đây.',
       });
       await refresh('courses');
       detail.reload();
@@ -395,8 +444,34 @@ function LessonForm({ course, lesson, onSaved }) {
   const [body, setBody] = useState(lesson.body || '');
   const [videoUrl, setVideoUrl] = useState(lesson.videoUrl || '');
   const [videoName, setVideoName] = useState(lesson.videoUrl ? 'Video đã tải lên' : '');
+  const [materials, setMaterials] = useState(lesson.materials || []);
   const [pending, setPending] = useState(false);
   const [error, setError] = useFormError();
+  async function uploadMaterials(event) {
+    const files = [...(event.target.files || [])];
+    event.target.value = '';
+    if (!files.length) return;
+    const invalid = files.find(
+      (f) => !/\.(txt|pdf|docx?|pptx?)$/i.test(f.name) || f.size > 30 * 1024 * 1024 || !f.size,
+    );
+    if (invalid)
+      return setError(`"${invalid.name}": chỉ nhận TXT, PDF, DOC, DOCX, PPT, PPTX, tối đa 30 MB.`);
+    setPending(true);
+    setError('');
+    try {
+      const added = [];
+      for (const file of files) {
+        const stored = await uploadFile(file, 'lesson-material');
+        added.push({ name: file.name, url: stored.url, size: stored.size });
+      }
+      setMaterials((list) => [...list, ...added]);
+      notify(`Đã tải ${added.length} tài liệu lên. Nhấn "Lưu bài học" để gắn vào bài.`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setPending(false);
+    }
+  }
   async function upload(event) {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -424,6 +499,7 @@ function LessonForm({ course, lesson, onSaved }) {
         title: title.trim(),
         body: body.trim(),
         videoUrl: videoUrl || null,
+        materials,
       });
       notify('Đã lưu bài học.');
       onSaved();
@@ -458,6 +534,40 @@ function LessonForm({ course, lesson, onSaved }) {
             onChange={upload}
           />
         </label>
+        {videoUrl && (
+          <Button variant="ghost" onClick={() => { setVideoUrl(''); setVideoName(''); }}>
+            Gỡ video khỏi bài
+          </Button>
+        )}
+        <label className="upload-zone">
+          <Icon name="upload" />
+          <strong>Thêm tài liệu cho học viên tải về</strong>
+          <span>TXT, PDF, DOC, DOCX, PPT, PPTX · tối đa 30 MB mỗi tệp · chọn được nhiều tệp</span>
+          <input
+            type="file"
+            multiple
+            accept=".txt,.pdf,.doc,.docx,.ppt,.pptx"
+            aria-label="Tài liệu bài học"
+            onChange={uploadMaterials}
+          />
+        </label>
+        {materials.length > 0 && (
+          <ul className="material-list">
+            {materials.map((m, i) => (
+              <li key={m.url}>
+                <Icon name="file-text" />
+                <span>{m.name}</span>
+                <Button
+                  variant="ghost"
+                  aria-label={'Gỡ ' + m.name}
+                  onClick={() => setMaterials(materials.filter((_, j) => j !== i))}
+                >
+                  Gỡ
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
         <FormError error={error} />
         <Field
           label="Nội dung bài học"
@@ -466,7 +576,6 @@ function LessonForm({ course, lesson, onSaved }) {
           maxLength="10000"
           value={body}
           onChange={(event) => setBody(event.target.value)}
-          help="Bài thuộc gói học liệu mẫu (course-content.js) sẽ hiển thị nội dung mẫu cho học viên."
         />
         <Button type="submit" disabled={pending}>
           {pending ? 'Đang lưu…' : 'Lưu bài học'}
@@ -609,10 +718,12 @@ function QuizEditor({ courseId, lessonId }) {
   const [index, setIndex] = useState(0);
   const [pending, setPending] = useState(false);
   const [error, setError] = useFormError();
-  const list = questions || remote.data;
-  if (!list) return <RemoteState loading={remote.loading} error={remote.error} onRetry={remote.reload} />;
-  const blank = { prompt: '', options: ['', '', '', ''], answer: 0, explanation: '' };
-  const question = list[index] || list[0] || blank;
+  if (!questions && !remote.data)
+    return <RemoteState loading={remote.loading} error={remote.error} onRetry={remote.reload} />;
+  // A lesson without a quiz starts with one empty question ("Câu 1"); more are added one by one.
+  const list = questions || (remote.data.length ? remote.data : [newQuestion()]);
+  const isNew = !questions && !remote.data.length;
+  const question = list[index] || list[0];
   function patch(change) {
     setQuestions(list.map((q, i) => (i === index ? { ...q, ...change } : q)));
   }
@@ -639,8 +750,13 @@ function QuizEditor({ courseId, lessonId }) {
   }
   return (
     <form className="stack" onSubmit={save}>
+      {isNew && (
+        <p className="small">
+          Bài này chưa có quiz. Soạn câu 1, bấm “Thêm câu hỏi” để thêm câu tiếp theo, rồi lưu.
+        </p>
+      )}
       <Field
-        label="Câu hỏi đang chỉnh sửa"
+        label={'Câu hỏi đang chỉnh sửa (' + list.length + ' câu)'}
         as="select"
         value={index}
         onChange={(event) => setIndex(Number(event.target.value))}
@@ -700,7 +816,7 @@ function QuizEditor({ courseId, lessonId }) {
         <Button
           variant="secondary"
           onClick={() => {
-            setQuestions([...list, { ...blank, options: ['', '', '', ''] }]);
+            setQuestions([...list, newQuestion()]);
             setIndex(list.length);
           }}
         >
@@ -717,9 +833,12 @@ function QuizEditor({ courseId, lessonId }) {
           Xóa câu này
         </Button>
       </div>
-      <small>Đáp án đúng chỉ lưu trên máy chủ; học viên không nhận được đáp án trước khi nộp.</small>
     </form>
   );
+}
+
+function newQuestion() {
+  return { prompt: '', options: ['', '', '', ''], answer: 0, explanation: '' };
 }
 
 function toLocalInput(value) {
@@ -734,12 +853,15 @@ function AssignmentEditorCard({ courseId }) {
   const remote = useRemote(() => assessmentsApi.assignment(courseId), [courseId]);
   const [form, setForm] = useState(null);
   const [pending, setPending] = useState(false);
-  const current = form ||
-    (remote.data && {
-      title: remote.data.title,
-      prompt: remote.data.prompt,
-      due: toLocalInput(remote.data.due),
-    });
+  const loaded = !remote.loading && !remote.error;
+  // No task yet (the default for non-writing and new courses): start from an empty form.
+  const exists = Boolean(remote.data);
+  const current =
+    form ||
+    (loaded &&
+      (exists
+        ? { title: remote.data.title, prompt: remote.data.prompt, due: toLocalInput(remote.data.due) }
+        : { title: '', prompt: '', due: '' }));
   async function save(event) {
     event.preventDefault();
     if (!current.title.trim() || !current.prompt.trim() || pending) return;
@@ -751,7 +873,12 @@ function AssignmentEditorCard({ courseId }) {
         // datetime-local has no timezone: convert from the browser's local time to ISO (UTC).
         due: current.due ? new Date(current.due).toISOString() : null,
       });
-      notify('Đã lưu bài tập tự luận.');
+      notify(
+        exists
+          ? 'Đã cập nhật bài tập viết và thông báo cho học viên.'
+          : 'Đã thêm bài tập viết và thông báo cho học viên đã đăng ký.',
+      );
+      remote.reload();
     } catch (err) {
       notify(err.message, 'danger');
     } finally {
@@ -766,6 +893,12 @@ function AssignmentEditorCard({ courseId }) {
         <RemoteState loading={remote.loading} error={remote.error} onRetry={remote.reload} />
       ) : (
         <form className="stack" onSubmit={save}>
+          {!exists && (
+            <p className="small">
+              Khóa này chưa có bài tập viết. Chỉ thêm khi cần; học viên đã đăng ký sẽ nhận được
+              thông báo.
+            </p>
+          )}
           <Field
             label="Tên bài tập"
             value={current.title}
@@ -790,7 +923,7 @@ function AssignmentEditorCard({ courseId }) {
           />
           <Badge>Nộp tệp PDF / DOCX · 100–150 từ</Badge>
           <Button type="submit" variant="secondary" disabled={pending}>
-            Lưu bài tập
+            {exists ? 'Lưu thay đổi' : 'Thêm bài tập viết'}
           </Button>
         </form>
       )}

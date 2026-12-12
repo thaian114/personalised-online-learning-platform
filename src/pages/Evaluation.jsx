@@ -1,7 +1,7 @@
 // Evidence page for the advanced component (Direction 2): offline comparison against baselines on
 // simulated learners + online metrics logged from real use of the recommendations.
 import { useState } from 'react';
-import { Badge, Button, Card, DataTable, Field, Heading, Metric, Notice } from '../components';
+import { Badge, Button, Card, DataTable, Field, Heading, Metric } from '../components';
 import { personalApi } from '../api';
 import { RemoteState, useRemote } from './Student';
 
@@ -107,12 +107,9 @@ export function Evaluation() {
               <p>
                 <Badge>Chỉ số</Badge> {data.methodology.metrics}
               </p>
-              <Notice tone="warning" title="Giới hạn" icon="lock-keyhole">
-                {data.methodology.limitations}
-              </Notice>
             </Card>
             <Card>
-              <h2>Chỉ số online (từ sử dụng thật)</h2>
+              <h2>Chỉ số online</h2>
               <div className="metrics">
                 <Metric label="Lượt hiển thị gợi ý" value={data.online.impressions} />
                 <Metric
@@ -126,9 +123,6 @@ export function Evaluation() {
                   note={data.online.enrolments + ' lượt đăng ký'}
                 />
               </div>
-              <small>
-                Ghi nhận khi học viên xem Dashboard, nhấp vào khóa được gợi ý và đăng ký khóa đó.
-              </small>
             </Card>
           </>
         )}

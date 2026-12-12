@@ -14,6 +14,34 @@ export function normalizeSearch(text) {
     .trim();
 }
 
+/** Lesson materials are stored as JSON text; the API always returns an array. */
+export function parseMaterials(value) {
+  try {
+    const list = typeof value === 'string' ? JSON.parse(value) : value;
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+function withMaterials(lesson) {
+  return lesson && { ...lesson, materials: parseMaterials(lesson.materials) };
+}
+
+// Only files uploaded through /api/files may be attached to a lesson.
+function cleanMaterials(list) {
+  if (!Array.isArray(list)) return null;
+  const items = list
+    .filter((m) => m && typeof m.url === 'string' && m.url.startsWith('/api/files/'))
+    .slice(0, 20)
+    .map((m) => ({
+      name: String(m.name || 'Tài liệu').slice(0, 150),
+      url: m.url,
+      size: Number(m.size) || 0,
+    }));
+  return JSON.stringify(items);
+}
+
 function parseCourseOutcomes(course) {
   if (!course) return null;
   let outcomes = [];
@@ -24,7 +52,7 @@ function parseCourseOutcomes(course) {
     outcomes = [];
   }
 
-  const lessonItems = Array.isArray(course.lessons) ? course.lessons : [];
+  const lessonItems = Array.isArray(course.lessons) ? course.lessons.map(withMaterials) : [];
   const count = course.lessonsCount || lessonItems.length || 0;
 
   return {
@@ -252,8 +280,15 @@ export async function updateCourse(courseId, data, user) {
   return parseCourseOutcomes(updated);
 }
 
+/**
+ * Permanently delete a course. To avoid losing learning data, a course that learners have
+ * enrolled in or submitted work to cannot be deleted — hide it instead (status "hidden").
+ */
 export async function deleteCourse(courseId, user) {
-  const course = await prisma.course.findUnique({ where: { id: courseId } });
+  const course = await prisma.course.findUnique({
+    where: { id: courseId },
+    include: { _count: { select: { enrollments: true, submissions: true, dependentCourses: true } } },
+  });
   if (!course) {
     const error = new Error('Không tìm thấy khóa học cần xóa');
     error.status = 404;
@@ -266,13 +301,31 @@ export async function deleteCourse(courseId, user) {
     throw error;
   }
 
-  // Soft delete or hide to preserve learning history
-  await prisma.course.update({
-    where: { id: courseId },
-    data: { status: 'hidden' },
-  });
+  const { enrollments, submissions, dependentCourses } = course._count;
+  if (enrollments > 0 || submissions > 0) {
+    const error = new Error(
+      `Khóa học đã có ${enrollments} học viên đăng ký${submissions ? ` và ${submissions} bài nộp` : ''}. ` +
+        'Hãy ẩn khóa học để giữ lịch sử học tập thay vì xóa.',
+    );
+    error.status = 409;
+    throw error;
+  }
+  if (dependentCourses > 0) {
+    const error = new Error('Khóa học đang là điều kiện tiên quyết của khóa khác. Hãy đổi điều kiện đó trước.');
+    error.status = 409;
+    throw error;
+  }
 
-  return { success: true, message: 'Đã ẩn khóa học thành công' };
+  // Lessons, assignments and lesson progress cascade with the course; quiz questions,
+  // discussions and recommendation events reference it by id only, so remove them explicitly.
+  await prisma.$transaction([
+    prisma.question.deleteMany({ where: { courseId } }),
+    prisma.discussion.deleteMany({ where: { courseId } }),
+    prisma.recommendationEvent.deleteMany({ where: { courseId } }),
+    prisma.course.delete({ where: { id: courseId } }),
+  ]);
+
+  return { success: true, message: 'Đã xóa khóa học', data: { id: courseId, title: course.title } };
 }
 
 // ----------------- LESSONS -----------------
@@ -316,6 +369,7 @@ export async function addLesson(courseId, data, user) {
       orderIndex: nextId,
       body: data.body || '',
       videoUrl: data.videoUrl || null,
+      materials: cleanMaterials(data.materials) || '[]',
       summary: data.summary || '',
     },
   });
@@ -332,7 +386,7 @@ export async function addLesson(courseId, data, user) {
     },
   });
 
-  return lesson;
+  return withMaterials(lesson);
 }
 
 export async function updateLesson(courseId, lessonId, data, user) {
@@ -377,6 +431,15 @@ export async function updateLesson(courseId, lessonId, data, user) {
   if (data.minutes !== undefined) updateData.minutes = Number(data.minutes);
   if (data.body !== undefined) updateData.body = data.body;
   if (data.videoUrl !== undefined) updateData.videoUrl = data.videoUrl;
+  if (data.materials !== undefined) {
+    const materials = cleanMaterials(data.materials);
+    if (materials === null) {
+      const error = new Error('Danh sách tài liệu không hợp lệ');
+      error.status = 400;
+      throw error;
+    }
+    updateData.materials = materials;
+  }
   if (data.summary !== undefined) updateData.summary = data.summary;
 
   const updated = await prisma.lesson.update({
@@ -389,7 +452,7 @@ export async function updateLesson(courseId, lessonId, data, user) {
     data: updateData,
   });
 
-  return updated;
+  return withMaterials(updated);
 }
 
 export async function deleteLesson(courseId, lessonId, user) {

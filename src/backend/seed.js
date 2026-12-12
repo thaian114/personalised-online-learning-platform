@@ -12,7 +12,7 @@ import {
   quizQuestions,
   placementQuestions,
   placementLevel,
-  defaultAssignment,
+  assignmentFor,
   initialSubmissions,
   createInitialState,
 } from '../data.js';
@@ -229,57 +229,45 @@ async function main() {
   }
   console.log('✅ Seeded quiz and placement questions successfully');
 
-  // 6. Seed Default Assignment for Foundations
-  const asgId = 'asg-foundations-1';
-  await prisma.assignment.upsert({
-    where: { id: asgId },
-    update: {
-      title: defaultAssignment.title,
-      prompt: defaultAssignment.prompt,
-      due: new Date(defaultAssignment.due + ':00+07:00'),
-    },
-    create: {
-      id: asgId,
-      courseId: 'foundations',
-      title: defaultAssignment.title,
-      prompt: defaultAssignment.prompt,
-      due: new Date(defaultAssignment.due + ':00+07:00'),
-    },
-  });
-  console.log('✅ Seeded assignment successfully');
-
-  // 7. Seed Initial Submissions
-  for (const sub of initialSubmissions) {
-    await prisma.submission.upsert({
-      where: { id: sub.id },
-      update: {
-        assignmentId: asgId,
-        courseId: sub.courseId,
-        studentName: sub.name,
-        title: sub.title,
-        filename: sub.filename,
-        text: sub.text,
-        status: sub.status,
-        score: typeof sub.score === 'number' ? sub.score : null,
-        feedback: sub.feedback || null,
-        submittedAt: new Date(sub.createdAt),
-      },
-      create: {
-        id: sub.id,
-        userId: sub.userId,
-        assignmentId: asgId,
-        courseId: sub.courseId,
-        studentName: sub.name,
-        title: sub.title,
-        filename: sub.filename,
-        text: sub.text,
-        status: sub.status,
-        score: typeof sub.score === 'number' ? sub.score : null,
-        feedback: sub.feedback || null,
-        submittedAt: new Date(sub.createdAt),
-      },
+  // 6. Seed the end-of-course writing tasks: only the writing courses have one.
+  for (const course of initialCourses) {
+    const task = assignmentFor(course.id);
+    if (!task) continue;
+    const id = `asg-${course.id}`;
+    const fields = { title: task.title, prompt: task.prompt, due: new Date(task.due + ':00+07:00') };
+    await prisma.assignment.upsert({
+      where: { id },
+      update: fields,
+      create: { id, courseId: course.id, ...fields },
     });
   }
+  console.log('✅ Seeded writing assignments successfully');
+
+  // 7. Seed Initial Submissions (all for the "Writing Clearly" task)
+  for (const sub of initialSubmissions) {
+    const fields = {
+      assignmentId: `asg-${sub.courseId}`,
+      courseId: sub.courseId,
+      studentName: sub.name,
+      title: sub.title,
+      filename: sub.filename,
+      text: sub.text,
+      status: sub.status,
+      score: typeof sub.score === 'number' ? sub.score : null,
+      feedback: sub.feedback || null,
+      submittedAt: new Date(sub.createdAt),
+    };
+    await prisma.submission.upsert({
+      where: { id: sub.id },
+      update: fields,
+      create: { id: sub.id, userId: sub.userId, ...fields },
+    });
+  }
+  // Older databases seeded a generic "My daily routine" task on Foundations; drop it once the
+  // sample submissions above have moved away from it (real submissions keep it alive).
+  await prisma.assignment.deleteMany({
+    where: { id: 'asg-foundations-1', submissions: { none: {} } },
+  });
   console.log('✅ Seeded initial submissions successfully');
 
   // 8. Seed Initial Notifications

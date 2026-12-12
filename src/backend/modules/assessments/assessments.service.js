@@ -2,7 +2,8 @@
 // Handles quiz evaluation, placement test grading, and assignment submissions
 
 import prisma from '../../db/prisma.js';
-import { quizQuestions, placementQuestions, placementLevel, defaultAssignment } from '../../../data.js';
+import { placementQuestions, placementLevel } from '../../../data.js';
+import { notifyEnrolledStudents } from '../../lib/audit.js';
 
 /**
  * Get quiz questions for a lesson
@@ -28,12 +29,8 @@ export async function getLessonQuiz(courseId, lessonId) {
     throw error;
   }
 
-  // Fetch questions from DB or fallback to default bank
-  let questions = await loadLessonQuestions(courseId, numLessonId);
-
-  if (questions.length === 0) {
-    questions = quizQuestions;
-  }
+  // Only the questions the instructor wrote for this lesson (a new lesson has none yet).
+  const questions = await loadLessonQuestions(courseId, numLessonId);
 
   // Strip answer and explanation to prevent cheat
   const sanitized = questions.map((q) => {
@@ -53,15 +50,13 @@ export async function getLessonQuiz(courseId, lessonId) {
   };
 }
 
-/** Lesson-specific questions when the instructor authored them, otherwise the shared bank. */
+/**
+ * The quiz questions written for one lesson. There is no shared fallback bank any more: a lesson
+ * an instructor has just created has no quiz until they add questions, and the editor starts empty.
+ */
 export async function loadLessonQuestions(courseId, lessonId) {
-  const own = await prisma.question.findMany({
-    where: { type: 'lesson_quiz', courseId, lessonId },
-    orderBy: { orderIndex: 'asc' },
-  });
-  if (own.length) return own;
   return prisma.question.findMany({
-    where: { type: 'lesson_quiz', courseId: null },
+    where: { type: 'lesson_quiz', courseId, lessonId },
     orderBy: { orderIndex: 'asc' },
   });
 }
@@ -139,16 +134,8 @@ export async function saveLessonQuestions(courseId, lessonId, questions, user) {
 }
 
 export async function getCourseAssignment(courseId) {
-  const assignment = await prisma.assignment.findFirst({ where: { courseId } });
-  return (
-    assignment || {
-      id: `asg-${courseId}`,
-      courseId,
-      title: defaultAssignment.title,
-      prompt: defaultAssignment.prompt,
-      due: new Date(defaultAssignment.due),
-    }
-  );
+  // null when the course has no writing task (only writing courses have one by default).
+  return prisma.assignment.findFirst({ where: { courseId } });
 }
 
 export async function saveCourseAssignment(courseId, data, user) {
@@ -166,13 +153,20 @@ export async function saveCourseAssignment(courseId, data, user) {
     error.status = 400;
     throw error;
   }
+  const course = await prisma.course.findUnique({ where: { id: courseId }, select: { title: true } });
   const existing = await prisma.assignment.findFirst({ where: { courseId } });
-  if (existing) {
-    return prisma.assignment.update({ where: { id: existing.id }, data: { title, prompt, due } });
-  }
-  return prisma.assignment.create({
-    data: { id: `asg-${courseId}`, courseId, title, prompt, due },
+  const saved = existing
+    ? await prisma.assignment.update({ where: { id: existing.id }, data: { title, prompt, due } })
+    : await prisma.assignment.create({ data: { id: `asg-${courseId}`, courseId, title, prompt, due } });
+  // Tell enrolled learners that a writing task was added or changed.
+  await notifyEnrolledStudents(courseId, {
+    title: existing ? `Bài tập viết đã cập nhật: ${title}` : `Bài tập viết mới: ${title}`,
+    body:
+      `Khóa ${course?.title || ''} ${existing ? 'vừa cập nhật' : 'vừa thêm'} bài tập viết cuối khóa` +
+      (due ? `, hạn nộp ${due.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}.` : '.'),
+    to: `/assignments/${courseId}`,
   });
+  return saved;
 }
 
 /**
@@ -200,10 +194,11 @@ export async function submitLessonQuiz(userId, courseId, lessonId, answers = {})
   }
 
   // Load ground-truth questions with correct answers
-  let questions = await loadLessonQuestions(courseId, numLessonId);
-
+  const questions = await loadLessonQuestions(courseId, numLessonId);
   if (questions.length === 0) {
-    questions = quizQuestions;
+    const error = new Error('Bài học này chưa có câu hỏi kiểm tra');
+    error.status = 400;
+    throw error;
   }
 
   // Score answers
@@ -417,22 +412,15 @@ export async function submitAssignment(userId, user, courseId, assignmentId, dat
     throw error;
   }
 
-  // Check assignment
+  // Check assignment: the id from the client, otherwise the course's own task.
   let assignment = await prisma.assignment.findUnique({ where: { id: assignmentId } });
-  if (!assignment) {
-    // Look up any assignment for this course or create default
+  if (!assignment || assignment.courseId !== courseId) {
     assignment = await prisma.assignment.findFirst({ where: { courseId } });
-    if (!assignment) {
-      assignment = await prisma.assignment.create({
-        data: {
-          id: assignmentId || `asg-${courseId}`,
-          courseId,
-          title: data.title || defaultAssignment.title,
-          prompt: defaultAssignment.prompt,
-          due: new Date(defaultAssignment.due),
-        },
-      });
-    }
+  }
+  if (!assignment) {
+    const error = new Error('Khóa học này chưa có bài tập viết');
+    error.status = 404;
+    throw error;
   }
 
   // Check deadline

@@ -188,12 +188,22 @@ test('7. Lesson CRUD under a course', async () => {
     body: JSON.stringify({
       title: 'Modal Verbs Mastery',
       minutes: 25,
+      materials: [
+        { name: 'worksheet.docx', url: '/api/files/doc-id', size: 1200 },
+        { name: 'outside link', url: 'https://example.com/x.pdf' },
+      ],
     }),
   });
 
   const updateJson = await updateRes.json();
   assert.equal(updateRes.status, 200);
   assert.equal(updateJson.data.title, 'Modal Verbs Mastery');
+  // Only files uploaded to this platform can be attached.
+  assert.deepEqual(updateJson.data.materials, [
+    { name: 'worksheet.docx', url: '/api/files/doc-id', size: 1200 },
+  ]);
+  const detail = await (await fetch(`${baseUrl}/courses/${courseId}`)).json();
+  assert.equal(detail.data.lessonList[0].materials.length, 1);
 
   // Delete lesson
   const delRes = await fetch(`${baseUrl}/instructor/courses/${courseId}/lessons/${lessonId}`, {
@@ -209,4 +219,40 @@ test('7. Lesson CRUD under a course', async () => {
 
   // Clean up
   await prisma.course.deleteMany({ where: { id: courseId } });
+});
+
+const instructor = { 'x-user-id': 'linh-tran', 'x-user-role': 'instructor' };
+
+test('8. DELETE /api/instructor/courses/:id removes a course nobody has enrolled in', async () => {
+  const courseId = `delete-me-${Date.now()}`;
+  await prisma.course.create({
+    data: {
+      id: courseId,
+      title: 'Course to delete',
+      description: 'Temporary course',
+      level: 'Cơ bản',
+      category: 'Viết',
+      teacher: 'Linh Trần',
+      status: 'draft',
+      lessons: { create: [{ id: 1, title: 'Only lesson', orderIndex: 1 }] },
+    },
+  });
+  const res = await fetch(`${baseUrl}/instructor/courses/${courseId}`, {
+    method: 'DELETE',
+    headers: instructor,
+  });
+  assert.equal(res.status, 200);
+  assert.equal(await prisma.course.findUnique({ where: { id: courseId } }), null);
+  assert.equal(await prisma.lesson.count({ where: { courseId } }), 0);
+});
+
+test('9. DELETE refuses a course with enrolled learners (hide it instead) and keeps the data', async () => {
+  const res = await fetch(`${baseUrl}/instructor/courses/foundations`, {
+    method: 'DELETE',
+    headers: instructor,
+  });
+  assert.equal(res.status, 409);
+  const course = await prisma.course.findUnique({ where: { id: 'foundations' } });
+  assert.ok(course);
+  assert.equal(course.status, 'published');
 });

@@ -25,7 +25,6 @@ import {
   Submissions,
 } from './pages/Instructor';
 import { AdminCourses, AdminDashboard, AdminReports, AdminUsers, AuditLog } from './pages/Admin';
-import { Evaluation } from './pages/Evaluation';
 
 class ErrorBoundary extends Component {
   state = { failed: false };
@@ -65,7 +64,6 @@ export default function App() {
               <Route element={<Layout />}>
                 <Route path="/profile" element={<Profile />} />
                 <Route path="/notifications" element={<Notifications />} />
-                <Route path="/evaluation" element={<Evaluation />} />
               </Route>
             </Route>
             <Route element={<Guard role="student" />}>

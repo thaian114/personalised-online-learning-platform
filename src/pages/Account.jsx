@@ -100,7 +100,6 @@ export function Auth({ register = false }) {
             ))}
           </ol>
         </div>
-        <small>DATH 261 · Personalized English learning</small>
       </aside>
       <main className="auth-area">
         <Card className="auth-card">
@@ -144,11 +143,7 @@ export function Auth({ register = false }) {
               minLength={register ? 8 : undefined}
               value={form.password}
               onChange={set('password')}
-              help={
-                register
-                  ? 'Ít nhất 8 ký tự. Mật khẩu được băm (scrypt) trước khi lưu.'
-                  : 'Tài khoản mẫu: minhanh@example.com · Demo@123'
-              }
+              help={register ? 'Ít nhất 8 ký tự. Mật khẩu được băm (scrypt) trước khi lưu.' : undefined}
             />
             {register && (
               <Field
@@ -173,7 +168,6 @@ export function Auth({ register = false }) {
           </p>
           {!register && (
             <div className="demo-accounts">
-              <div className="divider-label">Khám phá với tài khoản mẫu</div>
               <div className="demo-buttons">
                 {Object.entries(roles).map(([role, label]) => (
                   <Button
@@ -186,10 +180,6 @@ export function Auth({ register = false }) {
                   </Button>
                 ))}
               </div>
-              <small>
-                Học viên mẫu khác (cùng mật khẩu Demo@123): hoangnam@example.com,
-                lanpham@example.com.
-              </small>
             </div>
           )}
         </Card>

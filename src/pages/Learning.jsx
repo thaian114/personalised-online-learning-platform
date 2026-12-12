@@ -99,6 +99,8 @@ export function Lesson() {
   const lesson = course && getLessons(course).find((l) => l.id === Number(lessonId));
   const enrolled = state.enrolled.includes(courseId);
   const detail = useRemote(() => coursesApi.detail(courseId), [courseId]);
+  // Only courses with a writing task (the writing courses, or one an instructor added) show it.
+  const writingTask = useRemote(() => assessmentsApi.assignment(courseId), [courseId]);
   const discussions = useRemote(
     () => (enrolled && lesson ? learningApi.discussions(courseId, lesson.id) : Promise.resolve([])),
     [courseId, lessonId, enrolled],
@@ -126,12 +128,11 @@ export function Lesson() {
   const copy = staticCopy || {
     en: saved?.title || lesson.title,
     sub: 'Learn. Practise. Grow.',
-    body:
-      saved?.body ||
-      'Đọc các ví dụ, ghi lại từ mới và thử đặt câu của riêng bạn. Dùng tab Thảo luận để đặt câu hỏi cho giảng viên.',
+    body: saved?.body || '',
     examples: [],
   };
   const videoSrc = saved?.videoUrl ? fileUrl(saved.videoUrl) : '';
+  const materials = saved?.materials || [];
   const done = state.completed[courseId]?.includes(lesson.id);
 
   async function complete() {
@@ -147,23 +148,7 @@ export function Lesson() {
       setPending(false);
     }
   }
-  function download() {
-    const text = [
-      copy.en || lesson.title,
-      copy.body,
-      ...(copy.examples || []),
-      copy.practice ? 'Practice: ' + copy.practice : '',
-    ]
-      .filter(Boolean)
-      .join('\n\n');
-    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = courseId + '-lesson-' + lesson.id + '.txt';
-    anchor.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
+
   async function ask(event) {
     event.preventDefault();
     if (!question.trim() || pending) return;
@@ -201,11 +186,12 @@ export function Lesson() {
       <Heading title={lesson.title} description={'Bài ' + lesson.id + ' · ' + course.title} />
       <div className="two-column learning-columns">
         <div className="stack">
-          {videoSrc ? (
+          {videoSrc && (
             <video className="lesson-video" src={videoSrc} controls preload="metadata">
               <track kind="captions" label="Phụ đề chưa được cung cấp" />
             </video>
-          ) : (
+          )}
+          {!videoSrc && (
             <LessonSlides
               key={courseId + lesson.id}
               lesson={lesson}
@@ -224,12 +210,21 @@ export function Lesson() {
           {tab === 'materials' && (
             <Card>
               <h2>Tài liệu bài học</h2>
-              <button className="document-link" onClick={download}>
-                <Icon name="file-text" />
-                {lesson.title} · Tóm tắt.txt
-                <Icon name="arrow-right" />
-              </button>
-              <p className="pre-line">{copy.body}</p>
+              {materials.map((m) => (
+                <a
+                  key={m.url}
+                  className="document-link"
+                  href={fileUrl(m.url)}
+                  download={m.name}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <Icon name="file-text" />
+                  {m.name}
+                  <Icon name="arrow-right" />
+                </a>
+              ))}
+              {copy.body && <p className="pre-line">{copy.body}</p>}
               {copy.objectives && (
                 <ul>
                   {copy.objectives.map((objective) => (
@@ -324,11 +319,17 @@ export function Lesson() {
           {tab === 'practice' && (
             <Card>
               <h2>Áp dụng kiến thức</h2>
-              <p>Luyện tập với câu hỏi trắc nghiệm và bài tập viết thực hành.</p>
+              <p>
+                {writingTask.data
+                  ? 'Luyện tập với câu hỏi trắc nghiệm và bài tập viết thực hành.'
+                  : 'Luyện tập với câu hỏi trắc nghiệm của bài học.'}
+              </p>
               <Button to={'/quiz/' + courseId + '/' + lesson.id}>Làm quiz của bài này</Button>
-              <Button to={'/assignments/' + courseId} variant="secondary">
-                Bài tập viết của khóa
-              </Button>
+              {writingTask.data && (
+                <Button to={'/assignments/' + courseId} variant="secondary">
+                  Bài tập viết của khóa
+                </Button>
+              )}
             </Card>
           )}
         </div>
@@ -579,6 +580,10 @@ export function QuizResult({ placement = false }) {
   const key = courseId + '-' + lessonId;
   const result = placement ? state.placement : state.quizResults[key];
   const [review, setReview] = useState(false);
+  const writingTask = useRemote(
+    () => (placement ? Promise.resolve(null) : assessmentsApi.assignment(courseId)),
+    [placement, courseId],
+  );
   if (!result)
     return (
       <Empty
@@ -724,8 +729,10 @@ export function QuizResult({ placement = false }) {
             Học bài tiếp theo
             <Icon name="arrow-right" />
           </Button>
-        ) : (
+        ) : writingTask.data ? (
           <Button to={'/assignments/' + courseId}>Làm bài viết cuối khóa</Button>
+        ) : (
+          <Button to="/my-courses">Về khóa học của tôi</Button>
         )}
         {!placement && (
           <Button variant="secondary" to={'/learn/' + courseId + '/' + lessonId}>
@@ -795,8 +802,16 @@ export function Assignment() {
         action={<Button to="/courses">Khám phá khóa học</Button>}
       />
     );
-  if (!assignment)
+  if (!assignment && (remote.loading || remote.error))
     return <RemoteState loading={remote.loading} error={remote.error} onRetry={remote.reload} />;
+  if (!assignment)
+    return (
+      <Empty
+        title="Khóa học này không có bài tập viết"
+        description="Hoàn thành các bài học và quiz của khóa. Bạn sẽ nhận thông báo nếu giảng viên thêm bài tập viết."
+        action={<Button to={'/courses/' + courseId}>Về trang khóa học</Button>}
+      />
+    );
   function select(event) {
     const next = event.target.files?.[0];
     const message = validateUpload(next);
