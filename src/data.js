@@ -506,15 +506,16 @@ export const initialUsers = [
   { id: 'admin', name: 'Quản trị viên', email: 'admin@example.com', role: 'admin', active: true },
 ];
 export const sampleWriting =
-  'I usually wake up at six thirty. I have breakfast with my family and go to university at seven. I study English every afternoon.\n\nIn the evening, I finish my homework and read a book. My sister help me practise new words. We sometimes watch a short video together.\n\nI go to bed at ten thirty because I want to feel ready for the next day.';
+  'In my opinion, students should not use their phones during class. Firstly, phones distract them from the lesson because notifications appear all the time. For example, my classmate often checks social media and misses important explanations. Moreover, using phones in class can be unfair to the teacher, who prepares the lesson carefully. However, phones can be useful for looking up a new word quickly. In conclusion, I think phones should stay in our bags unless the teacher asks us to use them.';
+// Sample submissions for the end-of-course task of "Writing Clearly" (see courseAssignments).
 export const initialSubmissions = [
   {
     id: 'sub-minh',
     userId: 'minh-anh',
     name: 'Minh Anh',
-    title: 'My daily routine',
-    courseId: 'foundations',
-    filename: 'minh-anh-daily-routine.pdf',
+    title: 'Writing Clearly: an opinion paragraph',
+    courseId: 'writing',
+    filename: 'minh-anh-opinion-paragraph.pdf',
     text: sampleWriting,
     createdAt: '2026-09-25T09:30:00+07:00',
     status: 'pending',
@@ -525,10 +526,10 @@ export const initialSubmissions = [
     id: 'sub-nam',
     userId: 'hoang-nam',
     name: 'Hoàng Nam',
-    title: 'My daily routine',
-    courseId: 'foundations',
-    filename: 'daily-routine.docx',
-    text: 'I get up at seven. I go to work by bus. In the evening, I cook dinner and study English. My family watches television together.',
+    title: 'Writing Clearly: an opinion paragraph',
+    courseId: 'writing',
+    filename: 'opinion-paragraph.docx',
+    text: 'Phones in class is good and bad. Students can search information fast. But they play games and not listen. I think teacher should decide when we use phone.',
     createdAt: '2026-09-25T08:15:00+07:00',
     status: 'pending',
     score: '',
@@ -538,14 +539,14 @@ export const initialSubmissions = [
     id: 'sub-ha',
     userId: 'thu-ha',
     name: 'Thu Hà',
-    title: 'My daily routine',
-    courseId: 'foundations',
-    filename: 'thu-ha-routine.pdf',
-    text: 'Every morning I take a walk before breakfast. I work from nine to five. After work, I visit my parents or read a book.',
+    title: 'Writing Clearly: an opinion paragraph',
+    courseId: 'writing',
+    filename: 'thu-ha-opinion.pdf',
+    text: 'I believe phones should be allowed in class only for learning. Firstly, dictionary apps help students understand new words. However, games and messages waste time. Therefore, teachers should set clear rules for phone use.',
     createdAt: '2026-09-24T21:40:00+07:00',
     status: 'graded',
     score: 8,
-    feedback: 'Bố cục rõ ràng, sử dụng tốt thì hiện tại đơn.',
+    feedback: 'Topic sentence rõ ràng, có từ nối tốt. Nên thêm một ví dụ cụ thể.',
   },
 ];
 export const initialReports = [
@@ -684,12 +685,34 @@ export function notificationsFor(state) {
   return state.notifications.filter((item) => item.userId === state.session?.userId);
 }
 
-export const defaultAssignment = {
-  title: 'My daily routine',
-  prompt:
-    'Write a short paragraph about your daily routine. Use the present simple tense and include at least five activities.',
-  due: '2026-12-31T23:59',
+// End-of-course writing tasks. Only the writing courses (category "Viết") have one; other
+// courses end with their lesson quizzes. Instructors can add a task to any course later.
+const WRITING_DUE = '2026-12-31T23:59';
+export const courseAssignments = {
+  writing: {
+    title: 'Writing Clearly: an opinion paragraph',
+    prompt:
+      'Write one clear, well-organised paragraph (120–150 words) answering: "Should students use their phones in class?" Start with a topic sentence that states your opinion, give two supporting reasons with an example for each, use linking words (firstly, moreover, however) and finish with a concluding sentence. Check punctuation and capital letters before you submit.',
+    due: WRITING_DUE,
+  },
+  workplace: {
+    title: 'Writing for Work: a project update email',
+    prompt:
+      'Write a formal email (120–150 words) to your manager about a project you are working on. Use a clear subject line and greeting, say what has been completed, report one problem and how you will solve it, and make a polite request (for example, more time or extra help). End with a professional closing.',
+    due: WRITING_DUE,
+  },
+  'academic-writing': {
+    title: 'Academic Writing: an argumentative paragraph',
+    prompt:
+      'Write an academic paragraph (180–220 words) on the topic: "Online learning is as effective as classroom learning." Begin with a clear thesis statement, support it with two arguments and evidence, paraphrase any source in your own words and cite it, respond to one counter-argument, and keep a formal academic register (no contractions or informal words).',
+    due: WRITING_DUE,
+  },
 };
+
+/** End-of-course writing task of a seeded course, or null when the course has none. */
+export function assignmentFor(courseId) {
+  return courseAssignments[courseId] || null;
+}
 
 export function progressOf(course, completed) {
   return Math.min(100, Math.round(((completed[course.id]?.length || 0) / course.lessons) * 100));

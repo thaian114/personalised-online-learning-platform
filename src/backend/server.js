@@ -15,6 +15,10 @@ const server = app.listen(PORT, () => {
     { port: Number(PORT), health: '/api/health', ready: '/api/ready', metrics: '/api/metrics' },
     'Luma Backend API Server started',
   );
+  // Friendly hint for local runs; on Render the public URL comes from the dashboard.
+  if (process.env.NODE_ENV !== 'production') {
+    console.log(`\n  ➜  Luma English: http://localhost:${PORT}\n`);
+  }
 });
 
 async function shutdown(signal, exitCode = 0) {

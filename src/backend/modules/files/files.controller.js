@@ -1,7 +1,8 @@
 // File uploads stored on disk (UPLOAD_DIR, default ./uploads — mount a volume in production).
 // Upload: POST /api/files?purpose=submission|lesson-video&filename=name.ext  (raw binary body)
-// Download: GET /api/files/:id   (lesson videos are readable by anyone with the id so <video> works;
-// submissions require the owner, an instructor or an admin).
+// Download: GET /api/files/:id   (lesson files — video and materials — are readable by anyone
+// with the unguessable id so <video> and material links work; submissions require the owner, an
+// instructor or an admin).
 import express, { Router } from 'express';
 import { existsSync, mkdirSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
@@ -27,7 +28,22 @@ const RULES = {
     maxBytes: 100 * 1024 * 1024,
     types: { '.mp4': 'video/mp4', '.webm': 'video/webm' },
   },
+  // Downloadable lesson materials.
+  'lesson-material': {
+    roles: ['instructor', 'admin'],
+    maxBytes: 30 * 1024 * 1024,
+    types: {
+      '.txt': 'text/plain; charset=utf-8',
+      '.pdf': 'application/pdf',
+      '.doc': 'application/msword',
+      '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      '.ppt': 'application/vnd.ms-powerpoint',
+      '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    },
+  },
 };
+
+const PUBLIC_PURPOSES = new Set(['lesson-video', 'lesson-material']);
 
 function httpError(status, message) {
   const error = new Error(message);
@@ -38,7 +54,9 @@ function httpError(status, message) {
 // Light signature check so a renamed file of another type is rejected.
 function looksLike(ext, buf) {
   if (ext === '.pdf') return buf.subarray(0, 5).toString('latin1') === '%PDF-';
-  if (ext === '.docx') return buf[0] === 0x50 && buf[1] === 0x4b; // ZIP container
+  if (ext === '.docx' || ext === '.pptx') return buf[0] === 0x50 && buf[1] === 0x4b; // ZIP container
+  if (ext === '.doc' || ext === '.ppt') return buf.readUInt32BE(0) === 0xd0cf11e0; // OLE2 container
+  if (ext === '.txt') return !buf.subarray(0, 8192).includes(0); // text has no NUL bytes
   if (ext === '.mp4') return buf.subarray(4, 8).toString('latin1') === 'ftyp';
   if (ext === '.webm') return buf.readUInt32BE(0) === 0x1a45dfa3;
   return false;
@@ -85,7 +103,7 @@ router.get('/files/:id', async (req, res, next) => {
   try {
     const file = await prisma.storedFile.findUnique({ where: { id: req.params.id } });
     if (!file) throw httpError(404, 'Không tìm thấy tệp');
-    if (file.purpose !== 'lesson-video') {
+    if (!PUBLIC_PURPOSES.has(file.purpose)) {
       if (!req.user) throw httpError(401, 'Cần đăng nhập để tải tệp');
       const allowed =
         req.user.id === file.ownerId || req.user.role === 'instructor' || req.user.role === 'admin';

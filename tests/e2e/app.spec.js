@@ -70,8 +70,8 @@ test('recommendations differ per learner profile and explain themselves', async 
   expect(lan.join(' ')).toMatch(/IELTS|Academic|Exam/);
 
   await page.getByRole('button', { name: /Vì sao gợi ý khóa này/ }).first().click();
-  await expect(page.getByRole('dialog')).toContainText('Đóng góp của từng yếu tố');
-  await expect(page.getByRole('dialog')).toContainText('Mục tiêu');
+  await expect(page.getByRole('dialog')).toContainText('Điểm phù hợp');
+  await expect(page.getByRole('dialog')).toContainText('mục tiêu');
 });
 
 test('learner completes a lesson and a server-graded quiz; result survives reload', async ({ page }) => {
@@ -134,22 +134,14 @@ test('instructor grades a submission, learner is notified; admin moderation is a
   await expect(page.getByText(/Xử lý báo cáo/).first()).toBeVisible();
 });
 
-test('evaluation page compares the proposed model with both baselines', async ({ page }) => {
-  await demo(page, 'Quản trị viên');
-  await page.goto('/evaluation');
-  await expect(page.getByText('Baseline 1: Most Popular').first()).toBeVisible();
-  await expect(page.getByText('Baseline 2: Level + goal rule').first()).toBeVisible();
-  await expect(page.getByText(/Proposed: multi-factor/).first()).toBeVisible();
-});
-
 test('main routes render without runtime errors or horizontal overflow', async ({ page }) => {
   test.setTimeout(180000);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   const routes = {
     'Học viên': ['/dashboard', '/path', '/courses', '/courses/foundations', '/my-courses',
-      '/learn/foundations/4', '/quiz/foundations/4', '/assignments/foundations', '/progress',
-      '/profile', '/notifications', '/onboarding/goal', '/placement', '/evaluation'],
+      '/learn/foundations/4', '/quiz/foundations/4', '/assignments/writing', '/progress',
+      '/profile', '/notifications', '/onboarding/goal', '/placement'],
     'Giảng viên': ['/instructor/courses', '/instructor/courses/new/edit',
       '/instructor/courses/foundations/edit', '/instructor/courses/foundations/lessons',
       '/instructor/courses/foundations/assessments', '/instructor/submissions',

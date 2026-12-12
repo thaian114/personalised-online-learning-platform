@@ -25,14 +25,6 @@ import { useStore } from '../store';
 
 export const LEVELS = ['Cơ bản', 'Trung cấp', 'Nâng cao'];
 export const CATEGORIES = ['Ngữ pháp', 'Từ vựng', 'Đọc hiểu', 'Viết', 'Luyện thi'];
-const FACTOR_LABELS = {
-  goal: 'Mục tiêu',
-  level: 'Trình độ',
-  readiness: 'Sẵn sàng (tiên quyết)',
-  need: 'Kỹ năng cần bù',
-  continuity: 'Đang học dở',
-  popularity: 'Độ phổ biến',
-};
 
 /** Load data from the API with loading / error state; `reload` re-runs the request. */
 export function useRemote(load, deps) {
@@ -71,27 +63,6 @@ export function RemoteState({ loading, error, onRetry, children }) {
       </Notice>
     );
   return children;
-}
-
-/** Weighted contribution of each factor to the final score (explainability). */
-export function ScoreBreakdown({ contributions, weights }) {
-  if (!contributions) return null;
-  return (
-    <div className="score-bars" aria-label="Phân rã điểm gợi ý">
-      {Object.entries(contributions).map(([key, value]) => (
-        <div className="score-bar" key={key}>
-          <span>{FACTOR_LABELS[key] || key}</span>
-          <span className="score-bar-track">
-            <span
-              className="score-bar-fill"
-              style={{ width: Math.round((value / (weights?.[key] || 1)) * 100) + '%' }}
-            />
-          </span>
-          <small>{value.toFixed(2)}</small>
-        </div>
-      ))}
-    </div>
-  );
 }
 
 // ==================== Dashboard ====================
@@ -198,15 +169,6 @@ export function Dashboard() {
                 </li>
               ))}
             </ul>
-            <h3>Đóng góp của từng yếu tố</h3>
-            <ScoreBreakdown contributions={why.contributions} weights={recs.data?.meta?.weights} />
-            <small>
-              Thuật toán {recs.data?.meta?.algorithm}: tổng có trọng số của mục tiêu, trình độ, điều
-              kiện tiên quyết, kỹ năng yếu, việc đang học dở và độ phổ biến.{' '}
-              <Link className="text-link" to="/evaluation">
-                Xem kết quả đánh giá
-              </Link>
-            </small>
           </>
         )}
       </Modal>

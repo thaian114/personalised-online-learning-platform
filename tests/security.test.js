@@ -76,3 +76,31 @@ test('students cannot list unpublished courses through the catalogue', async () 
   const json = await res.json();
   assert.ok(json.data.every((c) => c.status === 'published'));
 });
+
+test('lesson materials: instructors upload TXT/PPTX, signatures are checked, learners cannot upload', async () => {
+  const teacher = await prisma.user.findUnique({ where: { id: 'linh-tran' } });
+  const student = await prisma.user.findUnique({ where: { id: 'minh-anh' } });
+  const upload = (user, filename, body) =>
+    fetch(`${baseUrl}/files?purpose=lesson-material&filename=${encodeURIComponent(filename)}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${signToken(user)}`, 'Content-Type': 'application/octet-stream' },
+      body,
+    });
+
+  const txt = await upload(teacher, 'notes.txt', Buffer.from('Present simple notes'));
+  assert.equal(txt.status, 201);
+  const stored = (await txt.json()).data;
+  // Lesson files open without a token (like lesson videos) so the lesson page can link to them.
+  const download = await fetch(`${baseUrl}/files/${stored.id}`);
+  assert.equal(download.status, 200);
+  assert.equal(await download.text(), 'Present simple notes');
+
+  const pptx = await upload(teacher, 'deck.pptx', Buffer.from([0x50, 0x4b, 0x03, 0x04, 0, 0]));
+  assert.equal(pptx.status, 201);
+  const fake = await upload(teacher, 'deck.pptx', Buffer.from('not a zip'));
+  assert.equal(fake.status, 400);
+  const exe = await upload(teacher, 'tool.exe', Buffer.from('MZ'));
+  assert.equal(exe.status, 400);
+  const byStudent = await upload(student, 'notes.txt', Buffer.from('hi'));
+  assert.equal(byStudent.status, 403);
+});

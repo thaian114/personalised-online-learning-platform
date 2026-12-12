@@ -41,6 +41,7 @@ export function toCourse(c) {
       minutes: l.minutes ?? 10,
       body: l.body,
       videoUrl: l.videoUrl,
+      materials: Array.isArray(l.materials) ? l.materials : [],
       summary: l.summary,
     })),
   };
@@ -149,6 +150,7 @@ export const coursesApi = {
   manageable: () => api.get('/instructor/courses' + qs({ limit: 500 })).then((list) => list.map(toCourse)),
   create: (data) => api.post('/instructor/courses', data).then(toCourse),
   update: (id, data) => api.put(`/instructor/courses/${encodeURIComponent(id)}`, data).then(toCourse),
+  remove: (id) => api.delete(`/instructor/courses/${encodeURIComponent(id)}`),
   addLesson: (id, data) => api.post(`/instructor/courses/${encodeURIComponent(id)}/lessons`, data),
   updateLesson: (id, lessonId, data) =>
     api.put(`/instructor/courses/${encodeURIComponent(id)}/lessons/${lessonId}`, data),

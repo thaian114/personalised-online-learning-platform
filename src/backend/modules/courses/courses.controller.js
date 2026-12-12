@@ -144,7 +144,7 @@ router.put(
   },
 );
 
-// DELETE /api/instructor/courses/:id - Delete / Hide course
+// DELETE /api/instructor/courses/:id - Delete a course nobody has enrolled in (otherwise 409: hide it)
 router.delete(
   '/instructor/courses/:id',
   requireAuth,
@@ -152,6 +152,7 @@ router.delete(
   async (req, res, next) => {
     try {
       const result = await deleteCourse(req.params.id, req.user);
+      await writeAudit(req.user, 'Xóa khóa học', result.data.title);
       res.json(result);
     } catch (error) {
       next(error);

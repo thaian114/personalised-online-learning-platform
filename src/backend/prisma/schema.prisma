@@ -88,6 +88,7 @@ model Lesson {
   orderIndex Int       @default(1)
   body       String?   // lesson content / lecture text
   videoUrl   String?
+  materials  String    @default("[]") // JSON [{ name, url, size }] of downloadable files
   summary    String?   // downloadable summary note
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
@@ -296,7 +297,7 @@ model RecommendationEvent {
 model StoredFile {
   id        String   @id @default(uuid())
   ownerId   String
-  purpose   String   // submission, lesson-video
+  purpose   String   // submission, lesson-video, lesson-material
   filename  String
   mimeType  String
   size      Int

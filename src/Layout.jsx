@@ -26,7 +26,6 @@ const navigation = {
     ['/admin/courses', 'book-open', 'Khóa học'],
     ['/admin/reports', 'shield-check', 'Báo cáo nội dung'],
     ['/admin/logs', 'clipboard-list', 'Nhật ký hoạt động'],
-    ['/evaluation', 'chart-column-increasing', 'Đánh giá gợi ý'],
   ],
 };
 const spaces = {
