@@ -198,6 +198,7 @@ function UserForm({ user, onDone }) {
   const [role, setRole] = useState(user.role);
   const [active, setActive] = useState(user.active);
   const [pending, setPending] = useState(false);
+  const [reset, setReset] = useState(null);
   const self = user.id === state.session.userId;
   async function save(event) {
     event.preventDefault();
@@ -213,6 +214,18 @@ function UserForm({ user, onDone }) {
       await refresh('users', 'logs');
       notify('Đã cập nhật tài khoản.');
       onDone();
+    } catch (error) {
+      notify(error.message, 'danger');
+    } finally {
+      setPending(false);
+    }
+  }
+  async function issueCode() {
+    if (pending) return;
+    setPending(true);
+    try {
+      setReset(await staffApi.issueResetCode(user.id));
+      await refresh('logs');
     } catch (error) {
       notify(error.message, 'danger');
     } finally {
@@ -254,6 +267,20 @@ function UserForm({ user, onDone }) {
         <Notice tone="primary">
           Tài khoản đang đăng nhập giữ vai trò và quyền truy cập hiện tại.
         </Notice>
+      )}
+      {reset ? (
+        <Notice title="Mã đặt lại mật khẩu">
+          <strong data-testid="reset-code">{reset.code}</strong> Dùng một lần, hết hạn lúc{' '}
+          {new Date(reset.expiresAt).toLocaleTimeString('vi-VN', {
+            hour: '2-digit',
+            minute: '2-digit',
+          })}
+          . Chỉ đưa cho đúng chủ tài khoản; mã không hiện lại sau khi đóng.
+        </Notice>
+      ) : (
+        <Button variant="secondary" disabled={pending} onClick={issueCode}>
+          Tạo mã đặt lại mật khẩu
+        </Button>
       )}
       <Button
         type="submit"
